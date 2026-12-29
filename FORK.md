@@ -60,4 +60,8 @@ The updater key must not be lost. Without it, installed copies refuse every late
 
 - This is Trove 2.4.0 with Kayzel's changes. It installs beside the official Trove as "Trove (Kayzel)".
 - The first time it opens, it copies your library list and previews from the official Trove. The official app keeps its own, and your model files are not touched.
+- Drag a model card, a part on a model's page, or a Quick Find result into your slicer or a folder. A card brings its STL and OBJ files.
+- Trove finds OrcaSlicer, Bambu Studio, PrusaSlicer, SuperSlicer, UltiMaker Cura, Creality Print, Anycubic Slicer Next, ElegooSlicer, Snapmaker Orca and QIDI Studio, and opens models in the first one installed, OrcaSlicer first, until you choose one in Settings.
+- Quick Find follows the app's light or dark theme and accent, and windows behind it no longer show through.
+- Settings → Printers connects Klipper printers through Moonraker. The sidebar shows what each printer is doing, and a model's page lists the prints that match it, with grams of filament. A finished print marks the model Printed. Trove only reads from the printer.
 - Updates come from releases.kayzel.com.
