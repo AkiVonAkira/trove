@@ -11,6 +11,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | What a person sees | Where | Test |
 | --- | --- | --- |
 | | `path/to/our_file` and one line in `path/to/their_file` | `name_of_the_test` |
+| Klipper printers through Moonraker | `src-tauri/src/printers/`, `src/printers/`, setup, schema, sidebar, route, settings and model detail | `only_gets_moonraker_data`, `poll_schedule`, `matches_unique_names`, `matches_indexed_part_stems`, `overrides_and_status_survive_refresh` |
 
 ## Where upstream changed the same thing
 

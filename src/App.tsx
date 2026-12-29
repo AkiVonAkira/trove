@@ -1,5 +1,6 @@
 /* App.tsx — root: phase + routing, theme wiring, ⌘K, toast, shell. */
 
+import { PrinterScreen } from "./printers/PrinterScreen";
 import { useEffect, useRef } from "react";
 import { Icon } from "./components/Icons";
 import { Sidebar } from "./components/Sidebar";
@@ -50,6 +51,7 @@ function Screen() {
     }
     case "split": return <SplitFolderScreen lib={route.lib} rel={route.rel} />;
     case "storage": return <StorageScreen route={route} />;
+    case "printer": return <PrinterScreen key={route.id} id={route.id} />;
     case "settings": return <SettingsScreen />;
     default: {
       // A route without a case fails the typecheck here; a bad dev link still lands somewhere.

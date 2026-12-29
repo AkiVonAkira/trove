@@ -22,6 +22,31 @@ Supersede rather than delete: write a new entry and say which one it replaces.
 
 ---
 
+## 2026-12-29 — Read Klipper status and history through Moonraker
+
+**Decision:** Each printer has a native worker. It uses GET with a five-second
+timeout and refuses redirects. Status polls are at least five seconds apart
+while the main window is visible and focused, one minute apart otherwise.
+History loads at startup, on reconnect, after a print and on request. The OS
+credential store holds API keys. If unavailable, Trove keeps the key in memory
+for this session and says so in Settings.
+
+**Because:** Subscriptions can overload the printer during a print. Waiting
+for a printer under the database lock would also stall the library.
+
+**Rejected:** Matching against the grid misses part filenames. The native
+matcher requires a unique normalized folder name or part stem. A manual link
+or unlink wins for that printer and job. Only a newly linked or newly completed
+print can advance an unset or queued status. Replaying history on every startup
+would undo a later decision to print the same model again.
+
+**Unsure about:** Custom slicer filenames can need manual links. Moonraker's
+weight is the slicer's estimate. When absent, Trove shows measured length.
+
+**Affects:** Settings, sidebar, printer view, model detail and print status.
+
+---
+
 ## 2026-12-29 — A folder is split only by the user's choice, kept in Trove's own database, and applied by reading that folder again
 
 **Decision:** A folder listed as one model, a library root included, is split only

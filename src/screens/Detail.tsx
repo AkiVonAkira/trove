@@ -1,5 +1,6 @@
 /* Detail.tsx — model detail: live viewer, specs, parts, folder actions, similar. */
 
+import { Prints } from "../printers/PrinterScreen";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, Avatar, Tag } from "../components/Icons";
 import { Thumb, Viewer3D, useImageFallback, type ViewerMode } from "../three/Viewer";
@@ -405,6 +406,7 @@ export function DetailScreen({ model }: { model: Model }) {
             </div>
           </div>
 
+          <Prints model={m.id} />
           {showPlates && currentPlates && (
             <div className={showPlatePanel ? "panel plate-panel" : "plate-shell"}>
               {showPlatePanel && <h3 className="panel-h plate-heading" tabIndex={-1} ref={headingRef}>

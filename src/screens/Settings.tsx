@@ -1,5 +1,6 @@
 /* Settings.tsx — settings tabs. */
 
+import { PrintersPanel } from "../printers/PrintersPanel";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Icon } from "../components/Icons";
 import { useApp } from "../lib/store";
@@ -345,6 +346,7 @@ export function SettingsScreen() {
                 <Row t="Smart auto-tagging" d="Infer tags from filenames, folder structure and geometry."><Switch k="tags" /></Row>
               </div>
               <SlicerPanel />
+              <PrintersPanel />
               <div className="panel prog-panel">
                 <div className="panel-h"><Icon name="wand" size={18} /> CAD</div>
                 <ProgramRow role="cad" idPrefix="cad" title="CAD program" desc="The program that “Edit in …” on a model’s page starts. Trove hands it the model’s file."

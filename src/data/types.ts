@@ -308,6 +308,7 @@ export const DEFAULT_FILTERS: Filters = {
 
 /* ── Route model (single object, like the prototype) ── */
 export type Route =
+  | { name: "printer"; id: string }
   | { name: "library" }
   | { name: "search"; tag?: string; saved?: SavedSearch }
   | { name: "favorites" }

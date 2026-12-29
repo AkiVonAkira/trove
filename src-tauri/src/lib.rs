@@ -10,6 +10,7 @@ mod search;
 mod search_index;
 mod thumbgen;
 mod watch;
+mod printers;
 
 use db::Db;
 use std::collections::HashMap;
@@ -56,6 +57,7 @@ pub fn run() {
             let conn = db::open(&dir.join("trove.db")).expect("failed to open trove.db");
             app.manage(Db(Mutex::new(conn)));
             app.manage(index::ScanFlags::default());
+            printers::start(app.handle())?;
             let handle = app.handle().clone();
             std::thread::spawn(move || index::repair_thumbnails_at_startup(&handle));
 
@@ -152,6 +154,13 @@ pub fn run() {
             quickfind::set_quickfind_shortcut,
             quickfind::hide_launcher,
             quickfind::focus_main,
+            printers::printers,
+            printers::test_printer,
+            printers::save_printer,
+            printers::remove_printer,
+            printers::refresh_printer,
+            printers::printer_jobs,
+            printers::link_print,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Trove")

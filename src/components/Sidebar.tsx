@@ -1,5 +1,6 @@
 /* Sidebar.tsx — left navigation. */
 
+import { PrinterLines } from "../printers/PrinterScreen";
 import { Icon, Logo, Avatar } from "./Icons";
 import { useDataset } from "../data/dataset";
 import { useApp } from "../lib/store";
@@ -74,6 +75,7 @@ export function Sidebar() {
       </nav>
       <div className="sidebar-foot">
         <IndexingCard />
+        <PrinterLines />
         <button className="nav-item" onClick={() => nav({ name: "settings" })}>
           <Avatar name={displayName} tone="var(--accent)" size={28} />
           <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
