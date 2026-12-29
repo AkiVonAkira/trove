@@ -47,6 +47,24 @@ schemes still need “Other program…”. Only probe Flatpak IDs published for 
 specific slicer. Some forks still ship their parent's manifest in source.
 
 **Affects:** `src-tauri/src/launch.rs`, `SlicerStatus`, Settings and model Detail.
+## 2026-12-29 — Dragging out copies indexed files
+
+**Decision:** Use CrabNebula's `tauri-plugin-drag` 2.2.0 and
+`@crabnebula/tauri-plugin-drag` 2.1.0. Rust resolves a card's STL and OBJ parts
+from the index. Detail and Quick Find rows supply one file. The drag image
+comes from the cached thumbnail or the app icon.
+**Because:** The grid omits files. A webview drag cannot hand those files
+to a desktop slicer. Drag and launch both give another program access to a
+library file, so both use `check_document` for exact index membership, an
+OS-qualified path and a regular file on disk. One failure stops the whole drag.
+**Rejected:** Registering the raw plugin after a preparation command would
+let the webview skip validation, replace the paths or request a move. Only
+the guarded `start_drag` handler is registered. It checks the final request
+off the main thread and accepts only file copies with an inline PNG.
+**Unsure about:** Metadata checks on a slow share may outlast a short drag.
+**Affects:** `drag_out.rs`, `dragOut.ts`, model cards, Detail parts and Quick Find files.
+
+---
 
 ## 2026-12-29 — A folder is split only by the user's choice, kept in Trove's own database, and applied by reading that folder again
 

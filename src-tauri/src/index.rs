@@ -4053,6 +4053,18 @@ mod tests {
     use super::*;
     use std::fs;
 
+    #[test]
+    fn drag_only_model_meshes() {
+        let (_temp, root, db) = indexed("drag_meshes", &[
+            "Dice/d6.STL", "Dice/d20.obj", "Dice/scene.blend", "Dice/part.step",
+            "Dice/plate.3mf", "Dice/render.png", "Dice/files.zip", "Other/box.stl",
+        ]);
+        let conn = db.lock().unwrap();
+        let mut paths = crate::drag_out::meshes(&conn, &folder_id(&root, "Dice")).unwrap();
+        paths.sort();
+        assert_eq!(paths, ["Dice/d20.obj", "Dice/d6.STL"].map(|p| root.join(p).to_string_lossy().into_owned()));
+    }
+
     /// The grouping, record and insert code as released in 2.4.0, copied unchanged, so that a
     /// library with no stored choice can be compared with what that release wrote.
     mod released {

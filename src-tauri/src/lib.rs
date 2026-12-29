@@ -10,6 +10,7 @@ mod search;
 mod search_index;
 mod thumbgen;
 mod watch;
+mod drag_out;
 
 use db::Db;
 use std::collections::HashMap;
@@ -21,6 +22,7 @@ use watch::{WatchTx, Watchers};
 pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(drag_out::plugin())
         .plugin(tauri_plugin_dialog::init());
 
     // In-app auto-update (signed) + relaunch-after-install. Desktop only.
@@ -152,6 +154,7 @@ pub fn run() {
             quickfind::set_quickfind_shortcut,
             quickfind::hide_launcher,
             quickfind::focus_main,
+            drag_out::prepare_drag,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Trove")
