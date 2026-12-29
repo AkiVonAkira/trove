@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Icon, TroveMark } from "./components/Icons";
 import { Thumb } from "./three/Viewer";
-import { useApp, inkFor } from "./lib/store";
+import { useApp, inkFor, syncLauncherTweaks } from "./lib/store";
 import { api, isTauri, openPath, revealInManager, copyText, loadConvert } from "./lib/tauri";
 import { MOCK_DATASET } from "./data/mock";
 import type { QuickFile, QuickFolder, QuickResults, GeometryKey } from "./data/types";
@@ -106,12 +106,16 @@ export function Launcher() {
   const answerQuery = state.answer?.query ?? "";
   const q = answerQuery.trim().toLowerCase();
   const sel = state.sel;
-  const skin = dark ? "dark" : "warm";
+  const skin = dark ? "dark" : "light";
 
-  // Mark the window transparent (no data-theme → no opaque var(--bg) body fill;
-   // the launcher gets its colors from the glass skin, not the app theme).
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.classList.add("lz-window");
+    window.addEventListener("storage", syncLauncherTweaks);
+    syncLauncherTweaks();
+    return () => window.removeEventListener("storage", syncLauncherTweaks);
+  }, []);
+
+  useEffect(() => {
     loadConvert().then((c) => { convRef.current = c; });
     const t = requestAnimationFrame(() => setOpen(true));
     return () => cancelAnimationFrame(t);
@@ -152,7 +156,11 @@ export function Launcher() {
     let un: (() => void) | undefined;
     let unFocus: (() => void) | undefined;
     import("@tauri-apps/api/event").then(({ listen }) =>
-      listen("launcher-show", () => { send({ t: "show" }); setTimeout(() => inputRef.current?.focus(), 30); })
+      listen("launcher-show", () => {
+        syncLauncherTweaks();
+        send({ t: "show" });
+        setTimeout(() => inputRef.current?.focus(), 30);
+      })
         .then((fn) => { if (disposed) fn(); else un = fn; })
     );
     import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
@@ -225,6 +233,7 @@ export function Launcher() {
 
   return (
     <div className={"lz lz-standalone" + (open ? " open" : "")} data-skin={skin}
+         data-frost={/Mac/.test(navigator.platform) || undefined}
          style={{ ["--accent" as any]: accent, ["--accent-ink" as any]: inkFor(accent) }}>
       {/* dim + blur the real desktop behind the transparent overlay; click = dismiss */}
       <div className="lz-scrim" onMouseDown={dismiss} />

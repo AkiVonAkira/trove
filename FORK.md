@@ -11,6 +11,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | What a person sees | Where | Test |
 | --- | --- | --- |
 | | `path/to/our_file` and one line in `path/to/their_file` | `name_of_the_test` |
+| Quick Find follows the app theme | `src/Launcher.tsx`, `src/lib/store.ts`, `src/styles/launcher.css` | `reads %s tweaks on show`, `follows theme and accent changes from another window`, picture: quickfind-dark |
 
 ## Where upstream changed the same thing
 

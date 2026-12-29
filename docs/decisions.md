@@ -22,6 +22,25 @@ Supersede rather than delete: write a new entry and say which one it replaces.
 
 ---
 
+## 2026-12-29 — Quick Find follows the app theme
+
+**Decision:** Match the app's light or dark theme and accent. Read
+`trove.tweaks` each time the launcher opens and on storage changes from the
+main window. Use an opaque panel except on macOS with backdrop blur.
+
+**Because:** The shortcut shows an existing window. Its copy of the theme
+could still be light after the user switched to dark. On Windows, text from
+the window underneath also showed through the panel.
+
+**Rejected:** This reverses the rule that "the launcher gets its colors from
+the glass skin, not the app theme". Quick Find has no separate skin setting.
+CSS blur support alone cannot tell us whether the webview blurs other windows.
+
+**Unsure about:** A hidden webview may miss storage events. Reading again on
+show lets it catch up without polling.
+
+**Affects:** `Launcher.tsx`, `store.ts`, and `launcher.css`.
+
 ## 2026-12-29 — A folder is split only by the user's choice, kept in Trove's own database, and applied by reading that folder again
 
 **Decision:** A folder listed as one model, a library root included, is split only
