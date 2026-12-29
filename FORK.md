@@ -10,8 +10,8 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 
 | What a person sees | Where | Test |
 | --- | --- | --- |
-| Our Trove installs beside the official one as "Trove (Kayzel)", with its own data folder. On its first start it copies the official app's library list and previews, and never writes to that app's folders. | `src-tauri/src/fork/first_start.rs`, one line in `src-tauri/src/lib.rs`, and `productName`, `mainBinaryName` and `identifier` in `src-tauri/tauri.conf.json` | `fork::first_start::tests` |
-| It updates only from our feed, and only to installers signed with our key. | `plugins.updater` in `src-tauri/tauri.conf.json` | none: the publish step refuses an installer whose signature the commit's key does not verify, and reads the commit's feed back |
+| Our Trove installs beside the official one as "Trove (Kayzel)", with its own data folder. On its first start it copies the official app's library list and previews, and never writes to that app's folders. | `src-tauri/src/fork/first_start.rs`, one line in `src-tauri/src/lib.rs`, and `productName`, `mainBinaryName` and `identifier` in `src-tauri/tauri.conf.json` | `first_start_copies_an_open_official_index_and_leaves_its_folders_untouched`, `a_later_start_never_overwrites_our_index` |
+| It updates only from our feed, and only to installers signed with our key. | `src-tauri/src/fork/mod.rs` and the updater's settings in `src-tauri/tauri.conf.json` | `the_app_is_ours_and_updates_only_from_our_feed_with_our_key` |
 
 ## Where upstream changed the same thing
 
