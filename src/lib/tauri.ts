@@ -74,6 +74,8 @@ export const api = {
   setQuickfindShortcut: (accelerator: string) => invoke<void>("set_quickfind_shortcut", { accelerator }),
   hideLauncher: () => invoke<void>("hide_launcher"),
   focusMain: () => invoke<void>("focus_main"),
+  prepareDrag: (modelId: string, path?: string) =>
+    invoke<{ item: string[]; icon: string }>("prepare_drag", { modelId, path }),
 };
 
 /** Load Tauri's convertFileSrc (asset protocol) once; sync thereafter. */

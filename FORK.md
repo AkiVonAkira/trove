@@ -11,6 +11,7 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | What a person sees | Where | Test |
 | --- | --- | --- |
 | | `path/to/our_file` and one line in `path/to/their_file` | `name_of_the_test` |
+| Drag a model out into a slicer | `src-tauri/src/drag_out.rs`, `src/lib/dragOut.ts`, cards, Detail and Quick Find | `drag_only_model_meshes`, `drag_checks_every_document`, `drag threshold` |
 
 ## Where upstream changed the same thing
 

@@ -10,6 +10,7 @@ import { SplitPanel, splitControls, useSplitDialog, type SplitControls } from ".
 import { useApp } from "../lib/store";
 import { isTauri, api, revealInManager, copyText } from "../lib/tauri";
 import { fmtNum } from "../lib/format";
+import { partDragProps } from "../lib/dragOut";
 import { mockSlicerStatus, mockProgramChoice, mockOpen } from "../data/mock";
 import type { Creator, Model, ModelFile, PrintStatus, SlicerStatus, ProgramChoice } from "../data/types";
 
@@ -455,7 +456,7 @@ export function DetailScreen({ model }: { model: Model }) {
               {hydrating ? (
                 <div className="file-sub" style={{ padding: "10px 2px" }}>Loading parts…</div>
               ) : parts.slice(0, showAllParts ? parts.length : Math.max(PART_CAP, sel + 1)).map((p, i) =>
-                <button key={p.id} className={"part-row" + (i === sel ? " active" : "")} onClick={() => setSel(i)}>
+                <button key={p.id} {...partDragProps(m, p.files[0])} className={"part-row" + (i === sel ? " active" : "")} onClick={() => setSel(i)}>
                   <Thumb geometry={p.geometry} color={p.color} className="part-thumb" real={!!p.files[0]?.path} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="file-name">{p.name}</div>

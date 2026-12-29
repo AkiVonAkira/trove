@@ -12,6 +12,7 @@ import type { QuickFile, QuickFolder, QuickResults, GeometryKey } from "./data/t
 import { qfInit, qfReduce, qfPhase, qfShouldAsk, qfRows, qfTarget, qfStatus, qfEnter, realMove } from "./lib/quickfind";
 import type { QfEvent, QfRow, KeyFocus } from "./lib/quickfind";
 import { fmtNum } from "./lib/format";
+import { dragProps } from "./lib/dragOut";
 
 const fmtSize = (b: number) => (b >= 1e6 ? (b / 1e6).toFixed(1).replace(/^\d+/, (i) => fmtNum(+i)) + " MB" : fmtNum(Math.round(b / 1e3)) + " KB");
 
@@ -251,7 +252,7 @@ export function Launcher() {
             )}
             {showingFiles && <div className="lz-sect">{q ? "Files" : "Recent STL files"}</div>}
             {results.files.map((x) => { idx++; const i = idx; return (
-              <button key={x.path} data-row={`file:${x.path}`} tabIndex={-1} className={"lz-row" + (i === sel ? " active" : "")}
+              <button key={x.path} {...dragProps(x.modelId, x.path)} data-row={`file:${x.path}`} tabIndex={-1} className={"lz-row" + (i === sel ? " active" : "")}
                       onFocus={() => dispatch({ t: "select", index: i })} onClick={() => dispatch({ t: "select", index: i })}
                       onDoubleClick={() => act("open", i)}>
                 <span className="lz-ftype" style={{ background: x.color }}>{x.type}</span>

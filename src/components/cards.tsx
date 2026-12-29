@@ -5,6 +5,7 @@ import { Thumb } from "../three/Viewer";
 import { VirtualGrid } from "./VirtualGrid";
 import { creatorById, fmtSize, isReal, partCount, fileCount, printStatusOf, printStatusLabel } from "../data/dataset";
 import { fmtNum } from "../lib/format";
+import { dragProps } from "../lib/dragOut";
 import type { Creator, Model, PrintStatus } from "../data/types";
 
 // Above this many cards, switch the grid to windowed rendering.
@@ -55,7 +56,7 @@ export function ModelCard({ m, onOpen, fav, onFav }: CardProps) {
   // (sweepThumbs, kicked from the store) renders missing thumbnails so scrolling
   // never streams meshes/images off a network share. Cards just show the cache.
   return (
-    <div className="model-card" onClick={() => onOpen(m)}>
+    <div className="model-card" {...dragProps(m.id)} onClick={() => onOpen(m)}>
       <div className="thumb-wrap">
         <Thumb geometry={m.geometry} color={m.color} modelId={m.id} real={isReal(m)} />
         <button className={"card-fav" + (fav ? " is-fav" : "")} onClick={(e) => { e.stopPropagation(); onFav(m.id); }}>
