@@ -6,6 +6,8 @@ use std::error::Error;
 use std::io::Read;
 use std::time::Duration;
 
+pub(super) const PAGE_SIZE: usize = 100;
+
 pub fn base_url(value: &str) -> Result<Url, String> {
     let mut url = Url::parse(value.trim()).map_err(|_| "Enter a full HTTP or HTTPS base URL.")?;
     if !matches!(url.scheme(), "http" | "https")
@@ -114,6 +116,10 @@ impl Moonraker {
                 Ok::<_, String>(header)
             })
             .transpose()?;
+        static PROVIDER: std::sync::Once = std::sync::Once::new();
+        PROVIDER.call_once(|| {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+        });
         let http = Client::builder()
             .redirect(redirect::Policy::none())
             .timeout(Duration::from_secs(5))
@@ -200,7 +206,7 @@ impl Moonraker {
 
     pub fn history(&self, start: usize) -> Result<Vec<Job>, String> {
         let page: History = self.json(&format!(
-            "server/history/list?limit=100&start={start}&order=desc"
+            "server/history/list?limit={PAGE_SIZE}&start={start}&order=desc"
         ))?;
         Ok(page.jobs)
     }

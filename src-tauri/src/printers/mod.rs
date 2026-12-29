@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, String>;
+const MISSING_KEY: &str = "Enter the API key again for this session.";
 
 #[derive(Clone)]
 enum Key {
@@ -66,7 +67,7 @@ impl Key {
                         .into()
                 }),
             Self::Session(key) => Ok(Some(key.clone())),
-            Self::Missing => Err("Enter the API key again for this session.".into()),
+            Self::Missing => Err(MISSING_KEY.into()),
         }
     }
 }
@@ -94,6 +95,24 @@ struct Worker {
     live: Live,
     refresh: mpsc::SyncSender<()>,
     last_poll: Option<Instant>,
+}
+
+impl Worker {
+    fn request_refresh(&mut self) -> Result<Option<mpsc::Receiver<()>>> {
+        match self.refresh.try_send(()) {
+            Ok(()) => Ok(None),
+            Err(mpsc::TrySendError::Full(())) => Err("Refresh pending".into()),
+            Err(mpsc::TrySendError::Disconnected(())) => match self.config.key {
+                Key::Stored(_) => {
+                    let (tx, rx) = mpsc::sync_channel(1);
+                    self.refresh = tx;
+                    Ok(Some(rx))
+                }
+                Key::Missing => Err(MISSING_KEY.into()),
+                _ => Err("Printer worker stopped".into()),
+            },
+        }
+    }
 }
 
 #[derive(Default)]
@@ -270,13 +289,12 @@ pub async fn remove_printer(app: AppHandle, id: String) -> Result<()> {
 #[tauri::command]
 pub async fn refresh_printer(app: AppHandle, id: String) -> Result<()> {
     let fleet = app.state::<Fleet>();
-    let workers = fleet.0.lock().map_err(|_| "Printers unavailable")?;
-    workers
-        .get(&id)
-        .ok_or("Printer removed")?
-        .refresh
-        .try_send(())
-        .map_err(|_| "Refresh pending".into())
+    let mut workers = fleet.0.lock().map_err(|_| "Printers unavailable")?;
+    let worker = workers.get_mut(&id).ok_or("Printer removed")?;
+    if let Some(rx) = worker.request_refresh()? {
+        poll::spawn(app.clone(), worker.config.clone(), worker.generation, rx);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -322,4 +340,26 @@ fn session_key_stays_out_of_storage_and_webview() {
     let value = serde_json::to_value(Printer::from(&worker)).unwrap();
     assert_eq!(value["key"], "session");
     assert!(!value.to_string().contains(&secret));
+}
+
+#[test]
+fn refresh_recovers_stored_keys_only() {
+    let mut worker = Worker {
+        config: Config {
+            id: "one".into(),
+            name: "Workshop".into(),
+            url: String::new(),
+            key: Key::Missing,
+        },
+        live: Live::default(),
+        generation: Uuid::new_v4(),
+        refresh: mpsc::sync_channel(1).0,
+        last_poll: None,
+    };
+    assert_eq!(worker.request_refresh().unwrap_err(), MISSING_KEY);
+    worker.config.key = Key::Stored("one".into());
+    let restarted = worker.request_refresh().unwrap().unwrap();
+    assert!(worker.request_refresh().unwrap().is_none());
+    assert_eq!(worker.request_refresh().unwrap_err(), "Refresh pending");
+    assert_eq!(restarted.try_recv(), Ok(()));
 }
