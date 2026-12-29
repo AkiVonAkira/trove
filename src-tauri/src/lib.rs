@@ -166,6 +166,7 @@ pub fn run() {
             printers::refresh_printer,
             printers::printer_jobs,
             printers::link_print,
+            drag_out::restore_launcher_cursor,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Trove")

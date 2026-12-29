@@ -76,6 +76,7 @@ export const api = {
   focusMain: () => invoke<void>("focus_main"),
   prepareDrag: (modelId: string, path?: string) =>
     invoke<{ item: string[]; icon: string }>("prepare_drag", { modelId, path }),
+  restoreLauncherCursor: () => invoke<void>("restore_launcher_cursor"),
 };
 
 /** Load Tauri's convertFileSrc (asset protocol) once; sync thereafter. */
