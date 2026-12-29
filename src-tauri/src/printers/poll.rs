@@ -1,5 +1,7 @@
 use super::*;
-use history::Candidates;
+use history::{Candidates, Job};
+use moonraker::PAGE_SIZE;
+use std::collections::HashSet;
 use std::time::Duration;
 
 fn due(last: Option<Duration>, visible: bool, focused: bool) -> bool {
@@ -22,7 +24,7 @@ pub fn start(app: &AppHandle, config: Config) {
         let mut workers = fleet.0.lock().unwrap();
         let last_poll = workers.get(&id).and_then(|w| w.last_poll);
         workers.insert(
-            id.clone(),
+            id,
             Worker {
                 config: config.clone(),
                 live: Live::default(),
@@ -32,10 +34,14 @@ pub fn start(app: &AppHandle, config: Config) {
             },
         );
     }
+    spawn(app, config, generation, rx);
+}
+
+pub(super) fn spawn(app: AppHandle, config: Config, generation: Uuid, rx: mpsc::Receiver<()>) {
     std::thread::spawn(move || {
         let task = Task {
             app,
-            id,
+            id: config.id.clone(),
             generation,
         };
         let client = base_url(&config.url)
@@ -43,6 +49,7 @@ pub fn start(app: &AppHandle, config: Config) {
         match client {
             Ok(client) => task.run(client, rx),
             Err(message) => task.update(|live| {
+                drop(rx);
                 live.status = Status {
                     state: "error".into(),
                     message,
@@ -51,6 +58,34 @@ pub fn start(app: &AppHandle, config: Config) {
             }),
         }
     });
+}
+
+fn sync_pages(
+    mut page: Vec<Job>,
+    mut fetch: impl FnMut(usize) -> Result<Vec<Job>>,
+    mut apply: impl FnMut(&[Job]) -> Result<bool>,
+) -> Result<()> {
+    const MAX_PAGES: usize = 50;
+    let mut starts = HashSet::new();
+    while let Some(first) = page.first() {
+        if !starts.insert(first.job_id.clone()) {
+            return Err("Moonraker repeated a history page.".into());
+        }
+        if page.len() > PAGE_SIZE {
+            return Err("Moonraker exceeded the requested history page size.".into());
+        }
+        if !apply(&page)? || page.len() < PAGE_SIZE {
+            break;
+        }
+        if starts.len() == MAX_PAGES {
+            return Err(format!(
+                "History limited to the most recent {} jobs.",
+                MAX_PAGES * PAGE_SIZE
+            ));
+        }
+        page = fetch(starts.len() * PAGE_SIZE)?;
+    }
+    Ok(())
 }
 
 struct Task {
@@ -74,32 +109,30 @@ impl Task {
     }
 
     fn history(&self, client: &Moonraker, full: bool) -> Result<()> {
-        let mut page = client.history(0)?;
+        let page = client.history(0)?;
         if page.is_empty() {
             return Ok(());
         }
         let path = database(&self.app, |db| Ok(db.path().unwrap_or_default().to_owned()))?;
         let index = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| e.to_string())?;
+        index
+            .busy_timeout(Duration::from_millis(250))
+            .map_err(|e| e.to_string())?;
         let names = Candidates::read(&index).map_err(|e| e.to_string())?;
-        let mut start = 0;
-        let mut previous = None;
-        while !page.is_empty() && self.current(|_| ()).is_some() {
-            let first = page[0].job_id.clone();
-            if previous.as_ref() == Some(&first) {
-                return Err("Moonraker repeated a history page.".into());
-            }
-            previous = Some(first);
-            if database(&self.app, |db| history::merge(db, &self.id, &page, &names))? {
-                let _ = self.app.emit("dataset-changed", ());
-            }
-            if !full || page.len() < 100 {
-                break;
-            }
-            start += page.len();
-            page = client.history(start)?;
-        }
-        Ok(())
+        sync_pages(
+            page,
+            |start| client.history(start),
+            |page| {
+                if self.current(|_| ()).is_none() {
+                    return Ok(false);
+                }
+                if database(&self.app, |db| history::merge(db, &self.id, page, &names))? {
+                    let _ = self.app.emit("dataset-changed", ());
+                }
+                Ok(full)
+            },
+        )
     }
 
     fn run(&self, client: Moonraker, rx: mpsc::Receiver<()>) {
@@ -229,4 +262,55 @@ fn detects_completion_between_background_polls() {
         ..printing.clone()
     };
     assert!(job_ended(&printing, &restarted));
+}
+
+#[cfg(test)]
+fn page(start: usize) -> Vec<Job> {
+    (start..start + 100)
+        .map(|id| Job {
+            job_id: id.to_string(),
+            filename: String::new(),
+            status: "completed".into(),
+            start_time: 0.,
+            print_duration: 0.,
+            filament_used: 0.,
+            metadata: None,
+        })
+        .collect()
+}
+
+#[test]
+fn stops_alternating_history_pages() {
+    let mut applied = Vec::new();
+    let result = sync_pages(
+        page(0),
+        |start| {
+            assert!(start <= 200);
+            Ok(page(start % 200))
+        },
+        |jobs| {
+            applied.push(jobs[0].job_id.clone());
+            Ok(true)
+        },
+    );
+    assert_eq!(applied, ["0", "100"]);
+    assert_eq!(result.unwrap_err(), "Moonraker repeated a history page.");
+}
+
+#[test]
+fn bounds_full_history_sync() {
+    let mut count = 0;
+    let result = sync_pages(
+        page(0),
+        |start| {
+            assert!(start < 5000);
+            Ok(page(start))
+        },
+        |jobs| {
+            count += jobs.len();
+            Ok(true)
+        },
+    );
+    assert_eq!(count, 5000);
+    assert!(result.is_err());
 }
