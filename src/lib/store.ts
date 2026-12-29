@@ -592,6 +592,11 @@ function saveTweaks(t: TweakState) {
   try { localStorage.setItem(TWEAKS_KEY, JSON.stringify(t)); } catch { /* ignore */ }
 }
 
+export function syncLauncherTweaks(event?: Pick<StorageEvent, "key">) {
+  if (event && event.key !== null && event.key !== TWEAKS_KEY) return;
+  useApp.setState({ tweaks: loadTweaks() });
+}
+
 const NAME_KEY = "trove.name";
 const ONBOARDED_KEY = "trove.onboarded";
 const SHORTCUT_KEY = "trove.shortcut";
