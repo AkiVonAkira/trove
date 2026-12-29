@@ -9,37 +9,120 @@ use std::time::{Duration, SystemTime};
 
 const OFFICIAL_ID: &str = "io.spoolr.trove";
 
+/// A copy that failed leaves this file, so that a later start tries again.
+const PENDING: &str = "trove.db.import-pending";
+
 /// Copies the official app's index into `data` and its previews into `cache` when `data`
 /// has no index yet. Tauri names both folders after the app's identifier, so the official
-/// ones sit beside ours. A failed copy is logged and the app starts with an empty index.
+/// ones sit beside ours. After a failed copy the app starts with an empty index, and each
+/// later start tries again until the copy succeeds or our index holds something.
 pub fn copy_official(data: &Path, cache: Option<&Path>) {
     let thumbs = cache.map(|c| (c.with_file_name(OFFICIAL_ID).join("thumbs"), c.join("thumbs")));
     match copy_from(&data.with_file_name(OFFICIAL_ID), thumbs, data) {
         Ok(true) => eprintln!("[first start] copied the official app's library list"),
         Ok(false) => {}
-        Err(e) => eprintln!("[first start] could not copy the official app's library list: {e}"),
+        Err(e) => {
+            eprintln!("[first start] could not copy the official app's library list: {e}");
+            if let Err(e) = fs::OpenOptions::new().create(true).append(true).open(data.join(PENDING)) {
+                eprintln!("[first start] the next start will not try again: {e}");
+            }
+        }
     }
 }
 
-/// `trove.db` appears by a rename once the copy is complete, so a start that is cut short
-/// copies again.
 fn copy_from(official: &Path, thumbs: Option<(PathBuf, PathBuf)>, data: &Path) -> io::Result<bool> {
     let ours = data.join("trove.db");
     let theirs = official.join("trove.db");
-    if ours.try_exists()? || !theirs.try_exists()? {
+    let pending = data.join(PENDING);
+    // Two starts at once must not both replace our index, so one waits here for the other.
+    let retry = match fs::File::open(&pending) {
+        Ok(marker) => {
+            marker.lock()?;
+            Some(marker)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let replace = ours.try_exists()?;
+    if replace {
+        if retry.is_none() {
+            return Ok(false);
+        }
+        if holds_something(&ours).map_err(io::Error::other)? {
+            remove(&pending)?;
+            return Ok(false);
+        }
+    }
+    if !theirs.try_exists()? {
         return Ok(false);
     }
-    let staged = data.join("trove.db.copying");
-    copy_index(&theirs, &staged)?;
+    if replace && !close_wal(&ours)? {
+        return Ok(false);
+    }
+
+    let staged = data.join(format!("trove.db.copying.{}", std::process::id()));
+    let published = stage(&theirs, thumbs, &staged).and_then(|()| {
+        if replace { fs::rename(&staged, &ours).map(|()| true) } else { publish(&staged, &ours) }
+    });
+    discard(&staged)?;
+    let copied = published?;
+    remove(&pending)?;
+    Ok(copied)
+}
+
+fn stage(theirs: &Path, thumbs: Option<(PathBuf, PathBuf)>, staged: &Path) -> io::Result<()> {
+    copy_index(theirs, staged)?;
     if let Some((from, to)) = thumbs {
         // A preview that did not come over is rendered again, so it never stops the copy.
         if let Err(e) = copy_files(&from, &to) {
             eprintln!("[first start] some previews were not copied: {e}");
         }
-        point_thumbs_at(&staged, &from, &to).map_err(io::Error::other)?;
+        point_thumbs_at(staged, &from, &to).map_err(io::Error::other)?;
     }
-    fs::rename(&staged, &ours)?;
-    Ok(true)
+    Ok(())
+}
+
+/// Puts the finished copy in place, so a start that was cut short copies again. Returns false when another start already has an index
+/// there. A rename would replace that index on Linux and macOS, so this links instead.
+fn publish(staged: &Path, ours: &Path) -> io::Result<bool> {
+    match fs::hard_link(staged, ours) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => {
+            if ours.try_exists()? {
+                return Ok(false);
+            }
+            fs::rename(staged, ours).map(|()| true)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn holds_something(ours: &Path) -> rusqlite::Result<bool> {
+    let conn = Connection::open(ours)?;
+    for table in ["libraries", "printers"] {
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            [table],
+            |r| r.get(0),
+        )?;
+        if exists && conn.query_row(&format!("SELECT EXISTS (SELECT 1 FROM {table})"), [], |r| r.get(0))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Folds our index into one file, so a copy can replace it. SQLite refuses while another
+/// connection is open, so false means that a running Trove uses it.
+fn close_wal(ours: &Path) -> io::Result<bool> {
+    let conn = Connection::open(ours).map_err(io::Error::other)?;
+    conn.busy_timeout(Duration::ZERO).map_err(io::Error::other)?;
+    match conn.pragma_update(None, "journal_mode", "DELETE") {
+        Ok(()) => Ok(true),
+        Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => Ok(false),
+        Err(e) => Err(io::Error::other(e)),
+    }
 }
 
 // SQLite writes a -shm file beside a WAL database even for a reader, so the official
@@ -119,12 +202,16 @@ fn stamp(path: &Path) -> io::Result<Option<(u64, SystemTime)>> {
 
 fn discard(staged: &Path) -> io::Result<()> {
     for suffix in ["", "-wal", "-shm", "-journal"] {
-        match fs::remove_file(beside(staged, suffix)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
+        remove(&beside(staged, suffix))?;
     }
     Ok(())
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -178,6 +265,28 @@ mod tests {
         rows.map(Result::unwrap).collect()
     }
 
+    fn files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.retain(|n| !n.ends_with("-wal") && !n.ends_with("-shm"));
+        names.sort();
+        names
+    }
+
+    /// A first start that could not read the official index, after which the app made an
+    /// empty one of its own. The official index is sound again when this returns.
+    fn failed_first_start(f: &Folders) {
+        fs::write(f.official.join("trove.db"), "text, not a database ".repeat(400)).unwrap();
+        copy_official(&f.data, Some(&f.cache));
+        assert_eq!(files(&f.data), [PENDING]);
+        drop(crate::db::open(&f.data.join("trove.db")).unwrap());
+        fs::remove_file(f.official.join("trove.db")).unwrap();
+        add_model(&crate::db::open(&f.official.join("trove.db")).unwrap(), "official", Path::new(""));
+    }
+
+    fn ids(f: &Folders) -> Vec<String> {
+        thumbs(f).into_iter().map(|(id, _)| id).collect()
+    }
+
     fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (Vec<u8>, SystemTime)> {
         fs::read_dir(dir)
             .unwrap()
@@ -207,7 +316,7 @@ mod tests {
             thumbs(&f),
             [("one".into(), ours.to_string_lossy().into_owned()), ("two".into(), "/elsewhere/two.jpg".into())]
         );
-        assert!(!f.data.join("trove.db.copying").exists());
+        assert_eq!(files(&f.data), ["trove.db"]);
     }
 
     #[test]
@@ -221,16 +330,16 @@ mod tests {
 
         copy_official(&f.data, Some(&f.cache));
 
-        let ids: Vec<_> = thumbs(&f).into_iter().map(|(id, _)| id).collect();
-        assert_eq!(ids, ["first", "ours"]);
+        assert_eq!(ids(&f), ["first", "ours"]);
     }
 
     #[test]
     fn a_copy_that_was_cut_short_is_made_again() {
         let f = folders("cut_short");
         add_model(&crate::db::open(&f.official.join("trove.db")).unwrap(), "one", Path::new(""));
-        fs::write(f.data.join("trove.db.copying"), "half a copy").unwrap();
-        fs::write(f.data.join("trove.db.copying-wal"), "half a log").unwrap();
+        let staged = f.data.join(format!("trove.db.copying.{}", std::process::id()));
+        fs::write(&staged, "half a copy").unwrap();
+        fs::write(beside(&staged, "-wal"), "half a log").unwrap();
 
         copy_official(&f.data, Some(&f.cache));
 
@@ -238,13 +347,65 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_damaged_official_index_leaves_our_folder_empty() {
+    fn of_two_copies_published_in_turn_the_first_stays() {
+        let f = folders("two_starts");
+        let ours = f.data.join("trove.db");
+        fs::write(f.data.join("one"), "first").unwrap();
+        fs::write(f.data.join("two"), "second").unwrap();
+
+        assert!(publish(&f.data.join("one"), &ours).unwrap());
+        assert!(!publish(&f.data.join("two"), &ours).unwrap());
+
+        assert_eq!(fs::read_to_string(&ours).unwrap(), "first");
+    }
+
+    #[test]
+    fn without_an_official_index_nothing_is_made() {
         let f = folders("nothing");
         copy_official(&f.data, Some(&f.cache));
         assert_eq!(fs::read_dir(&f.data).unwrap().count(), 0);
+    }
 
-        fs::write(f.official.join("trove.db"), "text, not a database ".repeat(400)).unwrap();
+    #[test]
+    fn a_failed_copy_is_made_again_by_a_later_start() {
+        let f = folders("retried");
+        failed_first_start(&f);
+
         copy_official(&f.data, Some(&f.cache));
-        assert_eq!(fs::read_dir(&f.data).unwrap().count(), 0);
+
+        assert_eq!(files(&f.data), ["trove.db"]);
+        assert_eq!(ids(&f), ["official"]);
+    }
+
+    #[test]
+    fn a_retry_never_discards_an_index_with_a_library_or_a_printer() {
+        for (test, add) in [
+            ("library", "INSERT INTO libraries(id,name,type,path) VALUES ('own','Own','local','/own')"),
+            ("printer", "CREATE TABLE IF NOT EXISTS printers (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT UNIQUE NOT NULL, credential TEXT);
+              INSERT INTO printers VALUES ('own','Own','http://printer',NULL)"),
+        ] {
+            let f = folders(test);
+            failed_first_start(&f);
+            crate::db::open(&f.data.join("trove.db")).unwrap().execute_batch(add).unwrap();
+
+            copy_official(&f.data, Some(&f.cache));
+
+            assert_eq!(files(&f.data), ["trove.db"]);
+            assert!(holds_something(&f.data.join("trove.db")).unwrap());
+            assert!(ids(&f).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_retry_leaves_an_index_that_a_running_app_has_open() {
+        let f = folders("in_use");
+        failed_first_start(&f);
+        let running = crate::db::open(&f.data.join("trove.db")).unwrap();
+
+        copy_official(&f.data, Some(&f.cache));
+
+        assert_eq!(files(&f.data), ["trove.db", PENDING]);
+        add_model(&running, "ours", Path::new(""));
+        assert_eq!(ids(&f), ["ours"]);
     }
 }
