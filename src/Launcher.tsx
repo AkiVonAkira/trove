@@ -12,7 +12,7 @@ import type { QuickFile, QuickFolder, QuickResults, GeometryKey } from "./data/t
 import { qfInit, qfReduce, qfPhase, qfShouldAsk, qfRows, qfTarget, qfStatus, qfEnter, realMove } from "./lib/quickfind";
 import type { QfEvent, QfRow, KeyFocus } from "./lib/quickfind";
 import { fmtNum } from "./lib/format";
-import { dragProps } from "./lib/dragOut";
+import { dragProps, launcherDragging } from "./lib/dragOut";
 
 const fmtSize = (b: number) => (b >= 1e6 ? (b / 1e6).toFixed(1).replace(/^\d+/, (i) => fmtNum(+i)) + " MB" : fmtNum(Math.round(b / 1e3)) + " KB");
 
@@ -157,7 +157,7 @@ export function Launcher() {
         .then((fn) => { if (disposed) fn(); else un = fn; })
     );
     import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
-      getCurrentWindow().onFocusChanged(({ payload: focused }) => { if (!focused) dismiss(); })
+      getCurrentWindow().onFocusChanged(({ payload: focused }) => { if (!focused && !launcherDragging()) dismiss(); })
         .then((fn) => { if (disposed) fn(); else unFocus = fn; });
     });
     return () => { disposed = true; un?.(); unFocus?.(); };
@@ -192,6 +192,7 @@ export function Launcher() {
       if (index >= 0) dispatch({ t: "select", index });
     };
     const onKey = (e: KeyboardEvent) => {
+      if (launcherDragging()) return;
       if (e.key === "Escape") { e.preventDefault(); dismiss(); }
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -252,7 +253,7 @@ export function Launcher() {
             )}
             {showingFiles && <div className="lz-sect">{q ? "Files" : "Recent STL files"}</div>}
             {results.files.map((x) => { idx++; const i = idx; return (
-              <button key={x.path} {...dragProps(x.modelId, x.path)} data-row={`file:${x.path}`} tabIndex={-1} className={"lz-row" + (i === sel ? " active" : "")}
+              <button key={x.path} {...dragProps(x.modelId, x.path, dismiss)} data-row={`file:${x.path}`} tabIndex={-1} className={"lz-row" + (i === sel ? " active" : "")}
                       onFocus={() => dispatch({ t: "select", index: i })} onClick={() => dispatch({ t: "select", index: i })}
                       onDoubleClick={() => act("open", i)}>
                 <span className="lz-ftype" style={{ background: x.color }}>{x.type}</span>

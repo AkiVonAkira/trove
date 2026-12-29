@@ -128,6 +128,16 @@ fn check_drag(db: &Db, payload: &InvokeBody) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn restore_launcher_cursor(window: tauri::Window) -> Result<(), String> {
+    if window.label() == "launcher" {
+        window
+            .set_ignore_cursor_events(false)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 // The plugin exposes only its IPC handler. Register this guard in its place so
 // even a direct start_drag call must pass the same checks as the UI.
 pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
@@ -140,6 +150,13 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
                 let db = invoke.message.webview_ref().state::<Db>();
                 match check_drag(&db, invoke.message.payload()) {
                     Ok(()) => {
+                        let window = invoke.message.webview_ref().window();
+                        if window.label() == "launcher" {
+                            if let Err(e) = window.set_ignore_cursor_events(true) {
+                                invoke.resolver.reject(e.to_string());
+                                return;
+                            }
+                        }
                         tauri_plugin_drag::init().extend_api(invoke);
                     }
                     Err(reason) => invoke.resolver.reject(reason),

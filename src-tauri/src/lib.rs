@@ -155,6 +155,7 @@ pub fn run() {
             quickfind::hide_launcher,
             quickfind::focus_main,
             drag_out::prepare_drag,
+            drag_out::restore_launcher_cursor,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Trove")
