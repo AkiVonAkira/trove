@@ -11,9 +11,9 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 | What a person sees | Where | Test |
 | --- | --- | --- |
 | Slicer presets and first-found default | `src-tauri/src/launch.rs`, `src/screens/Settings.tsx`, `src/data/dataset.ts` | `slicer_preset_order_and_platform_paths`, `first_found_slicer_respects_stored_choice`, `versioned_folders_newest_first` |
-| | `path/to/our_file` and one line in `path/to/their_file` | `name_of_the_test` |
 | Drag a model out into a slicer | `src-tauri/src/drag_out.rs`, `src/lib/dragOut.ts`, cards, Detail and Quick Find | `drag_only_model_meshes`, `drag_checks_every_document`, `drag threshold` |
 | Quick Find follows the app theme | `src/Launcher.tsx`, `src/lib/store.ts`, `src/styles/launcher.css` | `reads %s tweaks on show`, `follows theme and accent changes from another window`, picture: quickfind-dark |
+| Klipper printers through Moonraker | `src-tauri/src/printers/`, `src/printers/`, setup, schema, sidebar, route, settings and model detail | `only_gets_moonraker_data`, `poll_schedule`, `matches_unique_names`, `matches_indexed_part_stems`, `overrides_and_status_survive_refresh` |
 
 ## Where upstream changed the same thing
 

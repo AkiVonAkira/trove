@@ -15,6 +15,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
+    crate::printers::schema(conn)?;
     conn.execute_batch(
         r#"
         CREATE TABLE IF NOT EXISTS libraries (

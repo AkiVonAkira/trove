@@ -1,0 +1,32 @@
+.printer-lines { max-height: 36vh; overflow-y: auto; margin-bottom: 8px; }
+.printer-lines .nav-item { height: 50px; }
+.printer-lines svg { flex-shrink: 0; }
+.printer-lines span { min-width: 0; }
+.printer-lines strong, .printer-lines small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.printer-lines strong { font-size: 13.5px; }
+.printer-lines small { margin-top: 2px; font-size: 12px; font-weight: 500; }
+.printer-panel, .printer-prints, .printer-screen { overflow-wrap: anywhere; font-size: 13.5px; }
+.printer-editor { display: grid; gap: 12px; margin-top: 16px; }
+.printer-editor label { font-weight: 600; }
+.printer-editor .input { margin-top: 5px; font-weight: 400; }
+.printer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.printer-current { display: flex; align-items: center; gap: 20px; }
+.printer-current > div:last-child { min-width: 0; flex: 1; }
+.printer-current .panel-h { margin: 0; }
+.printer-current strong, .printer-current p { display: block; margin-top: 10px; }
+.printer-current progress { display: block; width: 100%; margin: 9px 0; accent-color: var(--accent); height: 10px; }
+.printer-current .printer-preview { width: clamp(80px, 16%, 148px); border-radius: var(--r-md); }
+.printer-screen .printer-job { flex-wrap: wrap; gap: 12px; }
+.printer-job .btn-ghost { white-space: normal; height: auto; min-height: 32px; color: var(--accent); }
+.printer-picker { flex: 1 1 310px; max-width: 460px; max-height: 240px; overflow-y: auto; }
+.printer-picker .input { flex: 1; min-width: 0; }
+.printer-picker .nav-item { height: auto; padding: 10px; }
+.printer-history { max-height: 310px; overflow-y: auto; }
+.printer-history .set-row { padding: 10px 0; }
+.printer-link { color: inherit; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; }
+.printer-link:hover .rt { color: var(--accent); }
+
+@media (max-width: 980px) {
+  .printer-panel { position: relative; }
+  .printer-prints { max-width: calc(100vw - 32px); }
+}
