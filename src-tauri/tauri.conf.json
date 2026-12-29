@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Trove",
-  "version": "2.4.0",
-  "identifier": "io.spoolr.trove",
+  "productName": "Trove (Kayzel)",
+  "mainBinaryName": "trove-kayzel",
+  "version": "2.4.0-kayzel.1",
+  "identifier": "com.kayzel.trove",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -46,8 +47,8 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://github.com/kurenn/trove/releases/latest/download/latest.json"],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDczOTE3NDI1RjM0QTA0RkIKUldUN0JFcnpKWFNSY3hJa2VpOFE0RjFFOE1vMVBObEdrNnU1Q1FLQm1pdHdTNnNWWFdlRjVRcW4K"
+      "endpoints": ["https://releases.kayzel.com/trove/stable/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4MjBBRDhBMjc2ODhCMDcKUldRSGkyZ25pcTBnZUF2M3RKTEpaZUVKV0Y3cjFZNUNJT2VodTdDWFpDYm5IcVo4VC85NTBFaVMK"
     }
   },
   "bundle": {

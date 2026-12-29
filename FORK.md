@@ -10,17 +10,50 @@ Each row names what fails when the change is lost: a test, or `picture: <name>` 
 
 | What a person sees | Where | Test |
 | --- | --- | --- |
-| | `path/to/our_file` and one line in `path/to/their_file` | `name_of_the_test` |
+| Our Trove installs beside the official one as "Trove (Kayzel)", with its own data folder. On its first start it copies the official app's library list and previews, and never writes to that app's folders. | `src-tauri/src/fork/first_start.rs`, one line in `src-tauri/src/lib.rs`, and `productName`, `mainBinaryName` and `identifier` in `src-tauri/tauri.conf.json` | `fork::first_start::tests` |
+| It updates only from our feed, and only to installers signed with our key. | `plugins.updater` in `src-tauri/tauri.conf.json` | none: the publish step refuses an installer whose signature the commit's key does not verify, and reads the commit's feed back |
 
 ## Where upstream changed the same thing
 
 | Upstream | Which wins, and why |
 | --- | --- |
+| The version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and both lock files | Theirs with our suffix: `<theirs>-kayzel.1`. All five files say the same. |
+| `identifier`, `productName`, `plugins.updater` | Ours. With theirs, an official release would install over ours and the library would seem empty. |
+| `CHANGELOG.md`, `.github/workflows/release.yml` | Theirs, unread. Our notes are below, and their release workflow is off here. |
 
 ## Checks before every release
 
-The commands are in fleet's `adopted.json`. Here: what each one catches, and failures that upstream has too.
+One workflow in our private build repo takes a pushed commit of this repo and runs these:
+
+| Check | What it catches |
+| --- | --- |
+| `npx tsc --noEmit` | Type errors in the interface |
+| `npm test` | Filtering, search, splitting and the store |
+| `cargo test --locked` on Linux | Scanning, grouping, previews, the database, and the first-start copy |
+| The Windows installer, cross-built on Linux with `cargo-xwin` | Code that does not compile for Windows, a version the installer refuses, missing notes |
+
+No check starts the app. Install the exact file on Windows and open it before you publish. Look at the library, the 3D viewer, Quick Find and Settings.
+
+- Quit the official Trove first. Both apps ask for the same Quick Find shortcut, and only the first one gets it.
+- The first start copies the official library list. The theme, the name and the finished setup are kept by the window and are not copied, so setup shows once more. Skip it.
+- To repeat the first start, quit our app and delete `com.kayzel.trove` in `%APPDATA%` and in `%LOCALAPPDATA%`. Never touch `io.spoolr.trove`, which is the official app's.
 
 ## Release
 
-How the version is numbered, how it is published, how to read it back, and how to take a bad one back.
+The version is `<upstream version>-kayzel.<build>`. Raise the build number for each release on the same upstream version, in all five files: `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `package.json` and `package-lock.json`.
+
+1. Replace the notes below with those of the new version. The heading must name the version, or the build stops.
+2. Push, then run the workflow with the commit. Its summary links the installer and gives its SHA-256.
+3. Try that installer on Windows.
+4. Run the workflow again with the same commit and that SHA-256. It signs the file you tried, publishes it and downloads it again to compare.
+5. Read https://releases.kayzel.com/trove/stable/latest.json. It names the new version. An installed copy offers the update from there.
+
+To take a bad release back, remove it from the feed, which then names the one before it. A copy that already updated does not go back by itself, because the updater only installs a higher version. Publish the old code again under the next build number, or run the older installer by hand.
+
+The updater key must not be lost. Without it, installed copies refuse every later update.
+
+### What's new in 2.4.0-kayzel.1
+
+- This is Trove 2.4.0 with Kayzel's changes. It installs beside the official Trove as "Trove (Kayzel)".
+- The first time it opens, it copies your library list and previews from the official Trove. The official app keeps its own, and your model files are not touched.
+- Updates come from releases.kayzel.com.
