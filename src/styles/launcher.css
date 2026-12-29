@@ -1,6 +1,6 @@
 /* launcher.css — Trove Quick Find: an original, system-launcher-style overlay
    floating over a blurred desktop. Distinct from the in-app ⌘K palette.
-   Skin is driven by [data-skin] (warm | dark | light); wallpaper by [data-wall]. */
+   Skin is driven by [data-skin] (dark | light). Wallpaper is driven by [data-wall]. */
 
 .lz, .lz * { box-sizing: border-box; }
 .lz {
@@ -81,12 +81,6 @@
 }
 
 /* skins */
-.lz[data-skin="warm"] {
-  --glass-bg: rgba(255,251,245,var(--glass-opacity)); --glass-border: rgba(120,80,40,.18); --glass-hi: rgba(255,255,255,.5);
-  --glass-ink: #2c241c; --glass-ink2: #6b5d4e; --glass-ink3: #706253;
-  --glass-row: rgba(255,255,255,.45); --glass-active: rgba(194,105,61,.16); --glass-active-bd: rgba(194,105,61,.4);
-  --glass-pane: rgba(247,240,231,.5); --glass-line: rgba(120,80,40,.14); --glass-chip: rgba(255,255,255,.6);
-}
 .lz[data-skin="dark"] {
   --glass-bg: rgba(30,25,20,var(--glass-opacity)); --glass-border: rgba(255,255,255,.14); --glass-hi: rgba(255,255,255,.1);
   --glass-ink: #f4ece0; --glass-ink2: #c8baa6; --glass-ink3: #baab98;
