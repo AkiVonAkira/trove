@@ -4998,7 +4998,7 @@ dependencies = [
 
 [[package]]
 name = "trove"
-version = "2.4.0"
+version = "2.4.0-kayzel.1"
 dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",

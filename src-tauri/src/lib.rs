@@ -1,6 +1,7 @@
 // Trove — Tauri application entry.
 
 mod db;
+mod fork;
 mod index;
 mod launch;
 mod model;
@@ -56,6 +57,7 @@ pub fn run() {
             // Open (or create) the index DB under the app's data directory.
             let dir = app.path().app_data_dir().expect("no app data dir");
             std::fs::create_dir_all(&dir).ok();
+            fork::first_start::copy_official(&dir, app.path().app_cache_dir().ok().as_deref());
             let conn = db::open(&dir.join("trove.db")).expect("failed to open trove.db");
             app.manage(Db(Mutex::new(conn)));
             app.manage(index::ScanFlags::default());
