@@ -28,7 +28,7 @@ describe("mockState", () => {
     expect(await mockProgramChoice("cad")).toBeNull();
   });
   it("failed write does not mutate", async () => {
-    seed("mockFail=setSlicer");
+    seed("slicer=bambu&mockFail=setSlicer");
     await expect(mockSetSlicer("orca")).rejects.toBe("Mock failure: setSlicer");
     expect((await mockSlicerStatus()).app).toBe("bambu");
   });
@@ -91,11 +91,16 @@ describe("repair R1", () => {
   });
 
   it("pins standard, missing, unavailable and saved missing statuses and successful set", async () => {
-    expect(await mockSlicerStatus()).toEqual({ app: "bambu", name: "Bambu Studio", found: true, reason: null });
+    const automatic = await mockSlicerStatus();
+    expect(automatic).toMatchObject({ app: "orca", name: "OrcaSlicer", found: true, reason: null });
+    expect(automatic.presets.filter((p) => p.found).map((p) => p.id)).toEqual(["orca", "bambu", "prusa", "cura"]);
+    expect(automatic.presets.find((p) => p.id === "qidi")?.found).toBe(false);
+    seed("slicer=none");
+    expect(await mockSlicerStatus()).toMatchObject({ app: null, found: false, reason: "No slicer was found. Choose a program in Settings → Libraries." });
     seed("slicer=missing");
-    expect(await mockSlicerStatus()).toEqual({ app: "orca", name: "OrcaSlicer", found: false, reason: "OrcaSlicer wasn't found in the usual install locations. Choose another slicer in Settings → Libraries." });
+    expect(await mockSlicerStatus()).toMatchObject({ app: "orca", name: "OrcaSlicer", found: false, reason: "OrcaSlicer wasn't found in the usual install locations. Choose another slicer in Settings → Libraries." });
     seed("slicer=unavailable");
-    expect(await mockSlicerStatus()).toEqual({ app: "orca", name: "OrcaSlicer", found: false, reason: "OrcaSlicer couldn't be checked right now." });
+    expect(await mockSlicerStatus()).toMatchObject({ app: "orca", name: "OrcaSlicer", found: false, reason: "OrcaSlicer couldn't be checked right now." });
     seed("programs=cad:X:/p:0");
     expect(await mockProgramChoice("cad")).toEqual({ role: "cad", name: "X", path: "/p", found: false, reason: "X isn't where it was when you chose it. Choose it again in Settings → Libraries." });
     expect((await mockSetSlicer("orca")).app).toBe("orca");
@@ -106,14 +111,14 @@ describe("repair R1", () => {
     SLICERS.push({ id: "x", label: "X", programRole: "slicer" });
     try {
       seed("slicer=x");
-      expect(await mockSlicerStatus()).toEqual({ app: "x", name: "your slicer", found: false, reason: "No slicer program is chosen. Pick one in Settings → Libraries." });
+      expect(await mockSlicerStatus()).toMatchObject({ app: "x", name: "your slicer", found: false, reason: "No slicer program is chosen. Pick one in Settings → Libraries." });
       seed("slicer=x&programs=slicer:X:/p:1");
-      expect(await mockSlicerStatus()).toEqual({ app: "x", name: "X", found: true, reason: null });
+      expect(await mockSlicerStatus()).toMatchObject({ app: "x", name: "X", found: true, reason: null });
     } finally { SLICERS.splice(SLICERS.findIndex((s) => s.id === "x"), 1); }
   });
 
   it("returns snapshots of both reads from before later writes", async () => {
-    seed("mockDelay=1&programs=cad:Old:/Old.app:1");
+    seed("slicer=bambu&mockDelay=1&programs=cad:Old:/Old.app:1");
     const release: (() => void)[] = [];
     mockSetDefer(() => new Promise<void>((resolve) => release.push(resolve)));
     const readSlicer = mockSlicerStatus();
@@ -153,6 +158,7 @@ describe("repair R1", () => {
   });
 
   it("rejects an unknown slicer without modifying choice", async () => {
+    seed("slicer=bambu");
     await expect(mockSetSlicer("unknown")).rejects.toBe("Unknown slicer");
     expect((await mockSlicerStatus()).app).toBe("bambu");
   });

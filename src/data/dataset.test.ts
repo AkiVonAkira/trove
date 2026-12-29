@@ -394,9 +394,17 @@ describe("handoff file selection", () => {
     expect(cadFile(model({ files }), [], false)?.name).toBe("model.step");
     expect(cadFile(model({ files: files.slice(1) }), [], false)?.name).toBe("model.3mf");
   });
-  it("slicerId: unknown → bambu", () => {
-    expect(slicerId("zzz")).toBe("bambu");
-    expect(slicerId("orca")).toBe("orca");
+  it("uses the first found preset only when the stored choice is absent or unknown", () => {
+    const presets = [
+      { id: "orca", name: "OrcaSlicer", found: false },
+      { id: "bambu", name: "Bambu Studio", found: true },
+      { id: "prusa", name: "PrusaSlicer", found: true },
+    ];
+    expect(slicerId("zzz", presets)).toBe("bambu");
+    expect(slicerId(null, presets)).toBe("bambu");
+    expect(slicerId(null, [])).toBeNull();
+    expect(slicerId("orca", presets)).toBe("orca");
+    expect(slicerId("prusa", presets)).toBe("prusa");
   });
   it("SLICERS includes custom with programRole slicer", () => {
     const entry = SLICERS.find((s) => s.id === "custom")!;
@@ -406,7 +414,7 @@ describe("handoff file selection", () => {
     expect(SLICERS.filter((s) => s.id !== "custom").every((s) => s.programRole === undefined)).toBe(true);
   });
   it("slicerId(\"custom\") → \"custom\"", () => {
-    expect(slicerId("custom")).toBe("custom");
+    expect(slicerId("custom", [])).toBe("custom");
   });
   it("slicer prefers the selected part over competing model meshes", () => {
     expect(slicerFile(model({ files: [file("model.obj", "obj")] }), [file("part.stl", "stl")], false)?.name).toBe("part.stl");

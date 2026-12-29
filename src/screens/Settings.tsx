@@ -118,7 +118,7 @@ function SlicerPanel() {
     if (pendingOp || id === view.app) return;
     refocus.current = true;
     const mine = ++token.current; // also drops an initial read still in flight
-    setView({ phase: "pending", app: id, status: null, message: null });
+    setView({ phase: "pending", app: id, status: view.status, message: null });
     try {
       const status = await startOp(() => writeSlicer(id));
       if (mine === token.current) setView({ phase: "ready", app: status.app, status, message: null });
@@ -137,7 +137,14 @@ function SlicerPanel() {
     ?? (view.phase === "loading" || view.phase === "pending" ? "Checking…"
       : view.status ? (view.status.found ? "Found" : view.status.reason ?? `Couldn't check ${view.status.name} right now.`) : "");
   const line = useAnnounced(lineRaw, view.message !== null);
-  // A slicer that is a picked program (not a preset) gets the same Choose / Clear row as CAD.
+  const group = (found: boolean | null, label: string) => {
+    const presets = view.status?.presets.filter((p) => p.found === found);
+    return presets?.length ? (
+      <optgroup label={label}>
+        {presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </optgroup>
+    ) : null;
+  };
   const programRole = SLICERS.find((x) => x.id === view.app)?.programRole;
   return (
     <div className="panel prog-panel" ref={panelRef}>
@@ -148,10 +155,13 @@ function SlicerPanel() {
           <div className="rd" id="slicer-help">The slicer that “Open in …” on a model’s page starts.</div>
         </div>
         <select id="slicer-select" ref={selectRef} className="input btn-sm" aria-describedby="slicer-help slicer-status"
-                value={view.app ?? ""} disabled={view.phase === "pending" || view.phase === "error" || opBusy}
+                value={view.app ?? ""} disabled={view.phase !== "ready" || opBusy}
                 onChange={(e) => void change(e.target.value)}>
-          {view.app === null && <option value="" disabled>—</option>}
-          {SLICERS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          {view.app === null && <option value="" disabled>{view.status ? "Choose a slicer…" : "—"}</option>}
+          {group(true, "Found")}
+          {group(false, "Not installed")}
+          {group(null, "Couldn’t check")}
+          {SLICERS.filter((x) => x.programRole).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
         </select>
       </div>
       <div className="prog-status-row">

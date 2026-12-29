@@ -167,7 +167,8 @@ export interface SplitFolderInfo extends SplitLink {
 }
 
 export interface SlicerStatus {
-  app: string;
+  app: string | null;
+  presets: SlicerPreset[];
   name: string;
   found: boolean;
   reason: string | null;
@@ -321,3 +322,9 @@ export type Route =
   | { name: "settings" };
 
 export type RouteName = Route["name"];
+
+export interface SlicerPreset {
+  id: string;
+  name: string;
+  found: boolean | null;
+}

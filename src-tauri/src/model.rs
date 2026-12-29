@@ -54,8 +54,8 @@ pub struct PlatesResult {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SlicerStatus {
-    /// The stored choice: `bambu` or `orca`.
-    pub app: String,
+    pub app: Option<String>,
+    pub presets: Vec<SlicerPreset>,
     /// Display name, e.g. "OrcaSlicer".
     pub name: String,
     pub found: bool,
@@ -333,4 +333,12 @@ impl Default for ScanOptions {
     fn default() -> Self {
         Self { organize: true, tags: true, thumbs: true, watch: true }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SlicerPreset {
+    pub id: String,
+    pub name: String,
+    /// None means the installation could not be checked.
+    pub found: Option<bool>,
 }

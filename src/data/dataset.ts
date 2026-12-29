@@ -4,7 +4,7 @@
 
 import { useApp } from "../lib/store";
 import { fmtNum } from "../lib/format";
-import type { Dataset, Model, ModelFile, Plate, Filters, GeometryKey, Library, PrintStatus } from "./types";
+import type { Dataset, Model, ModelFile, Plate, Filters, GeometryKey, Library, PrintStatus, SlicerPreset } from "./types";
 
 /** Reactive hook — re-renders when the dataset changes (mock → Rust index). */
 export const useDataset = (): Dataset => useApp((s) => s.data);
@@ -64,11 +64,20 @@ export const printStatusLabel = (s: PrintStatus) =>
   s === "queued" || s === "printed" ? PRINT_STATUS_LABELS[s] : "";
 
 export const SLICERS: { id: string; label: string; programRole?: string }[] = [
-  { id: "bambu", label: "Bambu Studio" },
   { id: "orca", label: "OrcaSlicer" },
+  { id: "bambu", label: "Bambu Studio" },
+  { id: "prusa", label: "PrusaSlicer" },
+  { id: "superslicer", label: "SuperSlicer" },
+  { id: "cura", label: "UltiMaker Cura" },
+  { id: "creality", label: "Creality Print" },
+  { id: "anycubic", label: "Anycubic Slicer Next" },
+  { id: "elegoo", label: "ElegooSlicer" },
+  { id: "snapmaker", label: "Snapmaker Orca" },
+  { id: "qidi", label: "QIDI Studio" },
   { id: "custom", label: "Other program…", programRole: "slicer" },
 ];
-export const slicerId = (v: string) => SLICERS.some((s) => s.id === v) ? v : "bambu";
+export const slicerId = (v: string | null, presets: SlicerPreset[]) =>
+  SLICERS.some((s) => s.id === v) ? v : presets.find((p) => p.found)?.id ?? null;
 export const isGcodeProject = (name: string) => /\.gcode\.3mf$/i.test(name);
 
 const isHandoffProject = (f: ModelFile) => f.type.toLowerCase() === "3mf" && !isGcodeProject(f.name);

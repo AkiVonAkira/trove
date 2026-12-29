@@ -175,10 +175,9 @@ const INDEX_CHANGED = "The index changed. Scan this library, then try again.";
 const SCANNING = "Trove is scanning this library. Try again when it finishes, or stop the scan first.";
 const DRIVE = "Trove can't read this folder right now. Check that the drive is connected and that Trove can read the folder, then try again.";
 
-type Probe = { found: boolean; reason: string | null };
 type MockState = {
-  slicerApp: string;
-  probe: Record<string, Probe>;
+  slicerApp: string | null;
+  probe: Record<string, boolean | null>;
   programs: Record<string, ProgramChoice | null>;
   pickResults: Record<string, ProgramChoice | null | "cancel">;
   delay: number;
@@ -227,9 +226,6 @@ function seedFrom(params: URLSearchParams): MockState {
   const slicer = params.get("slicer");
   const missing = slicer === "missing";
   const unavailable = slicer === "unavailable";
-  const orcaReason = missing
-    ? "OrcaSlicer wasn't found in the usual install locations. Choose another slicer in Settings → Libraries."
-    : unavailable ? "OrcaSlicer couldn't be checked right now." : null;
   const picked = choices(params.get("pickResult"), false);
   const pickResults: MockState["pickResults"] = { ...picked };
   if (params.get("pick") === "cancel") {
@@ -239,8 +235,8 @@ function seedFrom(params: URLSearchParams): MockState {
   const split = params.get("split");
   const hidden = Number(params.get("splitHidden") ?? 2);
   return {
-    slicerApp: missing || unavailable ? "orca" : slicer || "bambu",
-    probe: { bambu: { found: true, reason: null }, orca: { found: !orcaReason, reason: orcaReason } },
+    slicerApp: missing || unavailable ? "orca" : slicer,
+    probe: slicer === "none" ? {} : { orca: unavailable ? null : !missing, bambu: true, prusa: true, cura: true },
     programs: choices(params.get("programs"), true), pickResults,
     delay: Number.isFinite(delay) && delay > 0 ? delay : 0,
     fail: params.get("mockFail"), launchFail: params.get("launch") === "fail",
@@ -291,15 +287,22 @@ async function waitFor(s: MockState, api: string): Promise<void> {
 }
 async function status(s: MockState): Promise<SlicerStatus> {
   const { SLICERS, slicerId } = await import("./dataset");
-  const app = slicerId(s.slicerApp);
-  const entry = SLICERS.find((item) => item.id === app)!;
+  const presets = SLICERS.filter((item) => !item.programRole).map(({ id, label }) => ({
+    id, name: label, found: s.probe[id] === undefined ? false : s.probe[id],
+  }));
+  const app = slicerId(s.slicerApp, presets);
+  const entry = SLICERS.find((item) => item.id === app);
+  if (!entry) return { app, presets, name: "your slicer", found: false, reason: "No slicer was found. Choose a program in Settings → Libraries." };
   if (entry.programRole) {
     const choice = s.programs[entry.programRole];
     return choice
-      ? { app, name: choice.name, found: choice.found, reason: choice.reason }
-      : { app, name: "your slicer", found: false, reason: "No slicer program is chosen. Pick one in Settings → Libraries." };
+      ? { app, presets, name: choice.name, found: choice.found, reason: choice.reason }
+      : { app, presets, name: "your slicer", found: false, reason: "No slicer program is chosen. Pick one in Settings → Libraries." };
   }
-  return { app, name: entry.label, ...(s.probe[app] ?? { found: true, reason: null }) };
+  const found = s.probe[entry.id];
+  const reason = found === null ? `${entry.label} couldn't be checked right now.`
+    : found ? null : `${entry.label} wasn't found in the usual install locations. Choose another slicer in Settings → Libraries.`;
+  return { app, presets, name: entry.label, found: !!found, reason };
 }
 export async function mockSlicerStatus(): Promise<SlicerStatus> {
   const s = invoked("slicerStatus"); const result = status({ ...s, programs: { ...s.programs } });

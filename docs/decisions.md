@@ -22,6 +22,32 @@ Supersede rather than delete: write a new entry and say which one it replaces.
 
 ---
 
+## 2026-12-29 — Use the first installed slicer until the user chooses one
+
+**Decision:** Amend the 2026-12-16 launch decision. With no recognized choice,
+try OrcaSlicer, Bambu Studio, PrusaSlicer, SuperSlicer, UltiMaker Cura, Creality
+Print, Anycubic Slicer Next, ElegooSlicer, Snapmaker Orca and QIDI Studio in that
+order. Keep a saved preset or custom program even if it goes missing. Settings
+groups the presets by availability. Detail shows the resolved name or explains
+why the button is disabled.
+
+**Because:** Defaulting to Bambu Studio left the button disabled even when
+another supported slicer was installed. Saving an inferred choice would make
+removing that slicer look like a broken user preference.
+
+**Rejected:** Searching PATH, walking directory trees and running programs to
+identify them would extend the search beyond known locations or start an app
+before the user asks. Use fixed roots and exact filenames. For Windows folders
+with versions, list one level, check the vendor's naming pattern and try the
+newest numeric version first. Recheck at launch and keep the native picker,
+one document argument and no shell.
+
+**Unsure about:** Portable builds outside those roots and new vendor naming
+schemes still need “Other program…”. Only probe Flatpak IDs published for the
+specific slicer. Some forks still ship their parent's manifest in source.
+
+**Affects:** `src-tauri/src/launch.rs`, `SlicerStatus`, Settings and model Detail.
+
 ## 2026-12-29 — A folder is split only by the user's choice, kept in Trove's own database, and applied by reading that folder again
 
 **Decision:** A folder listed as one model, a library root included, is split only

@@ -8,7 +8,7 @@
 // path and nothing here opens it for writing.
 
 use crate::db::Db;
-use crate::model::{ProgramChoice, SlicerStatus};
+use crate::model::{ProgramChoice, SlicerPreset, SlicerStatus};
 use rusqlite::Connection;
 use std::ffi::OsString;
 use std::io;
@@ -100,52 +100,74 @@ pub fn display_name(path: &Path) -> String {
 
 // ── Presets and the filesystem-only probe ────────────────────────────────────
 
-/// The slicers Trove knows how to find. The id is what `slicer_app` stores.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SlicerApp {
-    Bambu,
-    Orca,
+enum WindowsFolder {
+    Fixed(&'static str),
+    SuperSlicerArchive,
+    Versioned { parent: &'static str, prefix: &'static str, parts: usize },
 }
 
-impl SlicerApp {
-    pub fn id(self) -> &'static str {
-        match self {
-            SlicerApp::Bambu => "bambu",
-            SlicerApp::Orca => "orca",
-        }
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            SlicerApp::Bambu => "Bambu Studio",
-            SlicerApp::Orca => "OrcaSlicer",
-        }
-    }
-    fn bundle(self) -> &'static str {
-        match self {
-            SlicerApp::Bambu => "BambuStudio.app",
-            SlicerApp::Orca => "OrcaSlicer.app",
-        }
-    }
-    fn bin(self) -> &'static str {
-        match self {
-            SlicerApp::Bambu => "bambu-studio",
-            SlicerApp::Orca => "orca-slicer",
-        }
-    }
-    fn flatpak_ids(self) -> &'static [&'static str] {
-        match self {
-            SlicerApp::Bambu => &["com.bambulab.BambuStudio"],
-            SlicerApp::Orca => &["io.github.softfever.OrcaSlicer", "com.orcaslicer.OrcaSlicer"],
-        }
-    }
-    /// (directory under a Program Files root, exe name)
-    fn windows(self) -> (&'static str, &'static str) {
-        match self {
-            SlicerApp::Bambu => ("Bambu Studio", "bambu-studio.exe"),
-            SlicerApp::Orca => ("OrcaSlicer", "orca-slicer.exe"),
-        }
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlicerApp {
+    id: &'static str,
+    name: &'static str,
+    bundle: &'static str,
+    bin: &'static str,
+    flatpak_ids: &'static [&'static str],
+    windows: WindowsFolder,
+    exe: &'static str,
 }
+
+use WindowsFolder::{Fixed, SuperSlicerArchive, Versioned};
+
+const ORCA: SlicerApp = SlicerApp {
+    id: "orca", name: "OrcaSlicer", bundle: "OrcaSlicer.app", bin: "orca-slicer",
+    flatpak_ids: &["io.github.softfever.OrcaSlicer", "com.orcaslicer.OrcaSlicer"],
+    windows: Fixed("OrcaSlicer"), exe: "orca-slicer.exe",
+};
+const BAMBU: SlicerApp = SlicerApp {
+    id: "bambu", name: "Bambu Studio", bundle: "BambuStudio.app", bin: "bambu-studio",
+    flatpak_ids: &["com.bambulab.BambuStudio"], windows: Fixed("Bambu Studio"), exe: "bambu-studio.exe",
+};
+
+const PRESETS: &[SlicerApp] = &[
+    ORCA,
+    BAMBU,
+    SlicerApp {
+        id: "prusa", name: "PrusaSlicer", bundle: "PrusaSlicer.app", bin: "prusa-slicer",
+        flatpak_ids: &["com.prusa3d.PrusaSlicer"], windows: Fixed("Prusa3D/PrusaSlicer"), exe: "prusa-slicer.exe",
+    },
+    SlicerApp {
+        id: "superslicer", name: "SuperSlicer", bundle: "SuperSlicer.app", bin: "superslicer",
+        flatpak_ids: &[], windows: SuperSlicerArchive, exe: "superslicer.exe",
+    },
+    SlicerApp {
+        id: "cura", name: "UltiMaker Cura", bundle: "UltiMaker Cura.app", bin: "UltiMaker-Cura",
+        flatpak_ids: &["com.ultimaker.cura"],
+        windows: Versioned { parent: "", prefix: "UltiMaker Cura ", parts: 3 }, exe: "UltiMaker-Cura.exe",
+    },
+    SlicerApp {
+        id: "creality", name: "Creality Print", bundle: "Creality Print.app", bin: "CrealityPrint",
+        flatpak_ids: &["io.github.crealityofficial.CrealityPrint"],
+        windows: Versioned { parent: "Creality", prefix: "Creality Print ", parts: 2 }, exe: "CrealityPrint.exe",
+    },
+    SlicerApp {
+        id: "anycubic", name: "Anycubic Slicer Next", bundle: "AnycubicSlicerNext.app", bin: "AnycubicSlicerNext",
+        flatpak_ids: &[], windows: Fixed("AnycubicSlicer"), exe: "AnycubicSlicerNext.exe",
+    },
+    SlicerApp {
+        id: "elegoo", name: "ElegooSlicer", bundle: "ElegooSlicer.app", bin: "elegoo-slicer",
+        flatpak_ids: &[], windows: Fixed("ElegooSlicer"), exe: "elegoo-slicer.exe",
+    },
+    SlicerApp {
+        id: "snapmaker", name: "Snapmaker Orca", bundle: "Snapmaker Orca.app", bin: "snapmaker-orca",
+        flatpak_ids: &["io.github.Snapmaker.Snapmaker_Orca"], windows: Fixed("Snapmaker_Orca"), exe: "snapmaker-orca.exe",
+    },
+    SlicerApp {
+        id: "qidi", name: "QIDI Studio", bundle: "QIDIStudio.app", bin: "qidi-studio",
+        flatpak_ids: &[], windows: Fixed("QIDIStudio"), exe: "qidi-studio.exe",
+    },
+];
 
 /// The slicer setting: a preset from the table above, or the program chosen with the native
 /// picker (role `slicer`, stored under `slicer_program`).
@@ -158,29 +180,21 @@ pub enum SlicerChoice {
 impl SlicerChoice {
     pub fn id(self) -> &'static str {
         match self {
-            SlicerChoice::Preset(app) => app.id(),
+            SlicerChoice::Preset(app) => app.id,
             SlicerChoice::Custom => "custom",
         }
     }
 }
 
-/// Stored value → slicer. Anything unknown (or absent) reads as Bambu Studio.
-pub fn slicer_from_stored(v: Option<&str>) -> SlicerChoice {
-    match v {
-        Some("orca") => SlicerChoice::Preset(SlicerApp::Orca),
-        Some("custom") => SlicerChoice::Custom,
-        _ => SlicerChoice::Preset(SlicerApp::Bambu),
+fn slicer_from_stored(v: Option<&str>) -> Option<SlicerChoice> {
+    match v? {
+        "custom" => Some(SlicerChoice::Custom),
+        id => PRESETS.iter().find(|app| app.id == id).copied().map(SlicerChoice::Preset),
     }
 }
 
-/// What `set_slicer` accepts: the fixed set only (the two presets and `custom`).
 pub fn set_slicer_value(v: &str) -> Result<SlicerChoice, String> {
-    match v {
-        "bambu" => Ok(SlicerChoice::Preset(SlicerApp::Bambu)),
-        "orca" => Ok(SlicerChoice::Preset(SlicerApp::Orca)),
-        "custom" => Ok(SlicerChoice::Custom),
-        _ => Err("Unknown slicer.".to_string()),
-    }
+    slicer_from_stored(Some(v)).ok_or_else(|| "Unknown slicer.".to_string())
 }
 
 // Why a section with a fixed vocabulary: the probe must stay a pure filesystem check. The
@@ -188,7 +202,7 @@ pub fn set_slicer_value(v: &str) -> Result<SlicerChoice, String> {
 // process-related word out of this block, comments included.
 // ── probe (begin) ────────────────────────────────────────────────────────────
 pub mod probe {
-    use super::{qualified_path, SlicerApp, TargetOs};
+    use super::{qualified_path, SlicerApp, TargetOs, WindowsFolder, ORCA};
     use std::io;
     use std::path::{Path, PathBuf};
 
@@ -261,6 +275,7 @@ pub mod probe {
         pub flatpak_roots: Vec<PathBuf>,
         /// Windows `%ProgramFiles%`-style roots.
         pub program_files: Vec<PathBuf>,
+        pub user_programs: Option<PathBuf>,
     }
 
     /// Is `p` fully qualified for `os`? Non-UTF-8 bytes do not change the answer.
@@ -277,9 +292,8 @@ pub mod probe {
         pub fn from_env_with(os: TargetOs, get: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Self {
             let var = |k: &str| get(k).map(PathBuf::from);
             let home = var("HOME").or_else(|| var("USERPROFILE")).unwrap_or_default();
-            let path_dirs = get("PATH")
-                .map(|p| std::env::split_paths(&p).filter(|d| !d.as_os_str().is_empty()).collect())
-                .unwrap_or_default();
+            let path_dirs = vec![PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")];
+            let user_programs = var("LOCALAPPDATA").filter(|p| rooted(p, os)).map(|p| p.join("Programs"));
             let mut flatpak_roots = vec![PathBuf::from("/var/lib/flatpak")];
             if rooted(&home, os) {
                 flatpak_roots.push(home.join(".local/share/flatpak"));
@@ -304,7 +318,7 @@ pub mod probe {
                     program_files.push(root);
                 }
             }
-            Locations { home, path_dirs, flatpak_roots, program_files }
+            Locations { home, path_dirs, flatpak_roots, program_files, user_programs }
         }
     }
 
@@ -315,27 +329,66 @@ pub mod probe {
         pub id: Option<&'static str>,
     }
 
-    /// The documented install locations for `app`, in probe order. A location under a root that
-    /// is not fully qualified for `os` is left out, so a relative PATH entry or home directory
-    /// can never produce a program path whose meaning depends on the working directory.
-    pub fn locations(app: SlicerApp, os: TargetOs, loc: &Locations) -> Vec<Location> {
+    pub(super) fn windows_paths<'a>(app: SlicerApp, roots: impl Iterator<Item = &'a PathBuf>, errored: &mut bool) -> Vec<PathBuf> {
+        let (parent, prefix, parts) = match app.windows {
+            WindowsFolder::Fixed(dir) => return roots.map(|root| root.join(dir).join(app.exe)).collect(),
+            WindowsFolder::Versioned { parent, prefix, parts } => (parent, prefix, parts),
+            WindowsFolder::SuperSlicerArchive => ("", "SuperSlicer_", 4),
+        };
+        let mut dirs = Vec::new();
+        for root in roots {
+            let entries = match std::fs::read_dir(root.join(parent)) {
+                Ok(entries) => entries,
+                Err(e) => {
+                    *errored |= e.kind() != io::ErrorKind::NotFound;
+                    continue;
+                }
+            };
+            for entry in entries {
+                let Ok(entry) = entry else { *errored = true; continue };
+                let name = entry.file_name();
+                let Some(suffix) = name.to_str().and_then(|s| s.strip_prefix(prefix)) else { continue };
+                let suffix = if app.windows == WindowsFolder::SuperSlicerArchive {
+                    let Some((version, date)) = suffix.split_once("_win64_") else { continue };
+                    if date.len() != 6 || !date.bytes().all(|b| b.is_ascii_digit()) { continue; }
+                    version
+                } else {
+                    suffix
+                };
+                let version = suffix.split('.').map(|s| {
+                    if s.bytes().all(|b| b.is_ascii_digit()) { s.parse::<u32>().ok() } else { None }
+                }).collect::<Option<Vec<_>>>();
+                let Some(version) = version.filter(|v| v.len() == parts) else { continue };
+                match entry.file_type() {
+                    Ok(t) if t.is_dir() => dirs.push((version, entry.path())),
+                    Ok(_) => {}
+                    Err(e) => *errored |= e.kind() != io::ErrorKind::NotFound,
+                }
+            }
+        }
+        dirs.sort_by(|a, b| b.0.cmp(&a.0));
+        dirs.into_iter().map(|(_, path)| path.join(app.exe)).collect()
+    }
+
+    pub fn locations(app: SlicerApp, os: TargetOs, loc: &Locations, errored: &mut bool) -> Vec<Location> {
         let plain = |path: PathBuf| Location { path, id: None };
         let mut v: Vec<Location> = match os {
             TargetOs::MacOs => [PathBuf::from("/Applications"), loc.home.join("Applications")]
                 .into_iter()
                 .filter(|root| rooted(root, os))
-                .map(|root| plain(root.join(app.bundle())))
+                .map(|root| plain(root.join(app.bundle)))
                 .collect(),
-            TargetOs::Linux => loc.path_dirs.iter().filter(|d| rooted(d, os)).map(|d| plain(d.join(app.bin()))).collect(),
+            TargetOs::Linux => loc.path_dirs.iter().filter(|d| rooted(d, os)).map(|d| plain(d.join(app.bin))).collect(),
             TargetOs::Windows => {
-                let (dir, exe) = app.windows();
-                loc.program_files.iter().filter(|r| rooted(r, os)).map(|root| plain(root.join(dir).join(exe))).collect()
+                let roots = loc.program_files.iter().filter(|r| rooted(r, os));
+                let user = loc.user_programs.iter().filter(|r| app == ORCA && rooted(r, os));
+                windows_paths(app, roots.chain(user), errored).into_iter().map(plain).collect()
             }
         };
         if os == TargetOs::Linux {
             // The deployed app directory is the installation marker: `<root>/app/<id>/current`
             // (a symlink to the active deployment, so it is judged by its target).
-            for id in app.flatpak_ids() {
+            for id in app.flatpak_ids {
                 for root in loc.flatpak_roots.iter().filter(|r| rooted(r, os)) {
                     v.push(Location { path: root.join("app").join(id).join("current"), id: Some(id) });
                 }
@@ -365,7 +418,7 @@ pub mod probe {
     /// answer is `Unavailable`, never a quiet `NotFound`.
     pub fn probe(app: SlicerApp, os: TargetOs, loc: &Locations, meta: MetaFn) -> Probe {
         let mut errored = false;
-        for l in locations(app, os, loc) {
+        for l in locations(app, os, loc, &mut errored) {
             match meta(&l.path) {
                 Ok(m) => match l.id {
                     None if program_shape_ok(&l.path, os, m) => {
@@ -694,45 +747,63 @@ pub fn hand_off(candidate: &Candidate, name: &str, doc: &str, os: TargetOs, laun
 }
 
 fn not_found_reason(app: SlicerApp) -> String {
-    format!("{} wasn't found in the usual install locations. Choose another slicer in Settings → Libraries.", app.name())
+    format!("{} wasn't found in the usual install locations. Choose another slicer in Settings → Libraries.", app.name)
 }
 
 fn unavailable_reason(app: SlicerApp) -> String {
-    format!("{} couldn't be checked right now.", app.name())
+    format!("{} couldn't be checked right now.", app.name)
 }
 
-fn status_of(app: SlicerApp, found: &Probe) -> SlicerStatus {
-    let reason = match found {
-        Probe::Found(_) => None,
-        Probe::NotFound => Some(not_found_reason(app)),
-        Probe::Unavailable => Some(unavailable_reason(app)),
-    };
-    SlicerStatus { app: app.id().to_string(), name: app.name().to_string(), found: reason.is_none(), reason }
-}
-
-// ── Commands (blocking bodies) ───────────────────────────────────────────────
-
-fn read_slicer(conn: &Connection) -> Result<SlicerChoice, String> {
+fn read_slicer(conn: &Connection) -> Result<Option<SlicerChoice>, String> {
     let stored = crate::index::read_setting(conn, SLICER_APP_KEY)?;
     Ok(slicer_from_stored(stored.as_deref()))
 }
 
 const NO_SLICER_PROGRAM: &str = "No slicer program is chosen. Pick one in Settings → Libraries.";
+const NO_SLICER: &str = "No slicer was found. Choose a program in Settings → Libraries.";
+const CHECK_FAILED: &str = "Some slicers couldn't be checked. Choose a program in Settings → Libraries.";
 
-/// Status of the program chosen for the `custom` slicer. The stored path is revalidated on
-/// every read (`program_choice_blocking` releases the DB lock before any metadata call).
-fn custom_status(db: &Db, os: TargetOs, meta: MetaFn) -> Result<SlicerStatus, String> {
-    Ok(match program_choice_blocking(db, "slicer", os, meta)? {
-        Some(c) => SlicerStatus { app: "custom".into(), name: c.name, found: c.found, reason: c.reason },
-        None => SlicerStatus { app: "custom".into(), name: "your slicer".into(), found: false, reason: Some(NO_SLICER_PROGRAM.into()) },
-    })
+fn resolve_preset(
+    choice: Option<SlicerChoice>,
+    probes: impl IntoIterator<Item = (SlicerApp, Probe)>,
+) -> Result<(SlicerApp, Probe), &'static str> {
+    let mut reason = NO_SLICER;
+    for (app, result) in probes {
+        if choice == Some(SlicerChoice::Preset(app)) || (choice.is_none() && matches!(result, Probe::Found(_))) {
+            return Ok((app, result));
+        }
+        if result == Probe::Unavailable {
+            reason = CHECK_FAILED;
+        }
+    }
+    Err(reason)
 }
 
-fn status_of_choice(db: &Db, choice: SlicerChoice, os: TargetOs, loc: &Locations, meta: MetaFn) -> Result<SlicerStatus, String> {
-    match choice {
-        SlicerChoice::Preset(app) => Ok(status_of(app, &probe::probe(app, os, loc, meta))),
-        SlicerChoice::Custom => custom_status(db, os, meta),
-    }
+fn status_of_choice(db: &Db, choice: Option<SlicerChoice>, os: TargetOs, loc: &Locations, meta: MetaFn) -> Result<SlicerStatus, String> {
+    let probes: Vec<_> = PRESETS.iter().map(|&app| (app, probe::probe(app, os, loc, meta))).collect();
+    let presets = probes.iter().map(|(app, result)| SlicerPreset {
+        id: app.id.into(), name: app.name.into(),
+        found: match result { Probe::Found(_) => Some(true), Probe::NotFound => Some(false), Probe::Unavailable => None },
+    }).collect();
+    let (app, name, reason) = if choice == Some(SlicerChoice::Custom) {
+        match program_choice_blocking(db, "slicer", os, meta)? {
+            Some(c) => (Some("custom".into()), c.name, c.reason),
+            None => (Some("custom".into()), "your slicer".into(), Some(NO_SLICER_PROGRAM.into())),
+        }
+    } else {
+        match resolve_preset(choice, probes) {
+            Ok((app, result)) => {
+                let reason = match result {
+                    Probe::Found(_) => None,
+                    Probe::NotFound => Some(not_found_reason(app)),
+                    Probe::Unavailable => Some(unavailable_reason(app)),
+                };
+                (Some(app.id.into()), app.name.into(), reason)
+            }
+            Err(reason) => (None, "your slicer".into(), Some(reason.into())),
+        }
+    };
+    Ok(SlicerStatus { app, name, found: reason.is_none(), reason, presets })
 }
 
 /// The DB lock is held only inside `read_slicer`; the probe runs after it is released.
@@ -750,7 +821,7 @@ pub fn set_slicer_blocking(db: &Db, value: &str, os: TargetOs, loc: &Locations, 
         let conn = db.0.lock().map_err(|e| e.to_string())?;
         crate::index::write_setting(&conn, SLICER_APP_KEY, choice.id())?;
     }
-    status_of_choice(db, choice, os, loc, meta)
+    status_of_choice(db, Some(choice), os, loc, meta)
 }
 
 /// Open an indexed document in the chosen slicer. The DB lock is held for the membership
@@ -776,16 +847,18 @@ pub fn open_in_slicer_blocking(
         let conn = db.0.lock().map_err(|e| e.to_string())?;
         read_slicer(&conn)?
     };
-    match choice {
-        SlicerChoice::Preset(app) => match probe::probe(app, os, loc, meta) {
-            Probe::Found(candidate) => hand_off(&candidate, app.name(), doc, os, launcher),
-            Probe::NotFound => Err(not_found_reason(app)),
-            Probe::Unavailable => Err(unavailable_reason(app)),
-        },
-        SlicerChoice::Custom => {
-            let selected = program_choice_blocking(db, "slicer", os, meta)?.ok_or_else(|| NO_SLICER_PROGRAM.to_string())?;
-            hand_off_program(selected, doc, os, launcher)
-        }
+    if choice == Some(SlicerChoice::Custom) {
+        let selected = program_choice_blocking(db, "slicer", os, meta)?.ok_or_else(|| NO_SLICER_PROGRAM.to_string())?;
+        return hand_off_program(selected, doc, os, launcher);
+    }
+    let probes = PRESETS.iter().copied()
+        .filter(|&app| choice.is_none() || choice == Some(SlicerChoice::Preset(app)))
+        .map(|app| (app, probe::probe(app, os, loc, meta)));
+    let (app, result) = resolve_preset(choice, probes)?;
+    match result {
+        Probe::Found(candidate) => hand_off(&candidate, app.name, doc, os, launcher),
+        Probe::NotFound => Err(not_found_reason(app)),
+        Probe::Unavailable => Err(unavailable_reason(app)),
     }
 }
 
@@ -815,7 +888,6 @@ pub async fn slicer_status(app: tauri::AppHandle) -> Result<SlicerStatus, String
     .await
 }
 
-/// Choose the slicer: `bambu`, `orca` or `custom` (the program picked for role `slicer`).
 #[tauri::command]
 pub async fn set_slicer(handle: tauri::AppHandle, app: String) -> Result<SlicerStatus, String> {
     blocking(move || {
@@ -970,6 +1042,7 @@ mod tests {
             home: PathBuf::from("/home/me"),
             path_dirs: vec![PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")],
             flatpak_roots: vec![PathBuf::from("/var/lib/flatpak"), PathBuf::from("/home/me/.local/share/flatpak")],
+            user_programs: None,
             program_files: vec![PathBuf::from("C:\\Program Files"), PathBuf::from("D:\\Program Files")],
         }
     }
@@ -1054,13 +1127,13 @@ mod tests {
     fn probe_typed_results() {
         // Candidate lists are exactly the documented locations, in order.
         let l = loc();
-        let paths = |app, os, l: &Locations| locations(app, os, l).into_iter().map(|x: Location| x.path).collect::<Vec<_>>();
+        let paths = |app, os, l: &Locations| locations(app, os, l, &mut false).into_iter().map(|x: Location| x.path).collect::<Vec<_>>();
         assert_eq!(
-            paths(SlicerApp::Orca, TargetOs::MacOs, &mac_loc()),
+            paths(ORCA, TargetOs::MacOs, &mac_loc()),
             vec![PathBuf::from("/Applications/OrcaSlicer.app"), PathBuf::from("/Users/me/Applications/OrcaSlicer.app")]
         );
         assert_eq!(
-            paths(SlicerApp::Orca, TargetOs::Linux, &l),
+            paths(ORCA, TargetOs::Linux, &l),
             vec![
                 PathBuf::from("/usr/local/bin/orca-slicer"),
                 PathBuf::from("/usr/bin/orca-slicer"),
@@ -1071,14 +1144,14 @@ mod tests {
             ]
         );
         assert_eq!(
-            paths(SlicerApp::Bambu, TargetOs::Linux, &l)[2..],
+            paths(BAMBU, TargetOs::Linux, &l)[2..],
             [
                 PathBuf::from("/var/lib/flatpak/app/com.bambulab.BambuStudio/current"),
                 PathBuf::from("/home/me/.local/share/flatpak/app/com.bambulab.BambuStudio/current"),
             ]
         );
         assert_eq!(
-            paths(SlicerApp::Bambu, TargetOs::Windows, &l),
+            paths(BAMBU, TargetOs::Windows, &l),
             vec![
                 PathBuf::from("C:\\Program Files/Bambu Studio/bambu-studio.exe"),
                 PathBuf::from("D:\\Program Files/Bambu Studio/bambu-studio.exe"),
@@ -1087,52 +1160,52 @@ mod tests {
 
         // Nothing there → NotFound.
         let empty = Fs::new(&[]);
-        assert_eq!(probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| empty.meta(p)), Probe::NotFound);
+        assert_eq!(probe(ORCA, TargetOs::Linux, &l, &|p| empty.meta(p)), Probe::NotFound);
 
         // Kind check: a plain file where an `.app` directory belongs, or a non-executable
         // binary, does not count — and is not an error either.
         let wrong = Fs::new(&[("/Applications/OrcaSlicer.app", Ok(FILE))]);
-        assert_eq!(probe(SlicerApp::Orca, TargetOs::MacOs, &mac_loc(), &|p| wrong.meta(p)), Probe::NotFound);
+        assert_eq!(probe(ORCA, TargetOs::MacOs, &mac_loc(), &|p| wrong.meta(p)), Probe::NotFound);
         let noexec = Fs::new(&[("/usr/bin/orca-slicer", Ok(FILE))]);
-        assert_eq!(probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| noexec.meta(p)), Probe::NotFound);
+        assert_eq!(probe(ORCA, TargetOs::Linux, &l, &|p| noexec.meta(p)), Probe::NotFound);
         let dir_bin = Fs::new(&[("/usr/bin/orca-slicer", Ok(DIR))]);
-        assert_eq!(probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| dir_bin.meta(p)), Probe::NotFound);
+        assert_eq!(probe(ORCA, TargetOs::Linux, &l, &|p| dir_bin.meta(p)), Probe::NotFound);
 
         // First found wins, and its path (not a name) is carried.
         let both = Fs::new(&[("/usr/local/bin/orca-slicer", Ok(EXEC)), ("/usr/bin/orca-slicer", Ok(EXEC))]);
-        let c = found(TargetOs::Linux, probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| both.meta(p)));
+        let c = found(TargetOs::Linux, probe(ORCA, TargetOs::Linux, &l, &|p| both.meta(p)));
         assert_eq!(c, cand("/usr/local/bin/orca-slicer", CandidateKind::Executable));
 
         // Windows: `.exe` regular file.
         let win = Fs::new(&[("D:\\Program Files/OrcaSlicer/orca-slicer.exe", Ok(FILE))]);
-        let c = found(TargetOs::Windows, probe(SlicerApp::Orca, TargetOs::Windows, &l, &|p| win.meta(p)));
+        let c = found(TargetOs::Windows, probe(ORCA, TargetOs::Windows, &l, &|p| win.meta(p)));
         assert_eq!(c, cand("D:\\Program Files/OrcaSlicer/orca-slicer.exe", CandidateKind::Executable));
 
         // Either Orca Flatpak id is tried; the resolved flatpak binary and the matched id are carried.
         for id in ["io.github.softfever.OrcaSlicer", "com.orcaslicer.OrcaSlicer"] {
             let marker = format!("/var/lib/flatpak/app/{id}/current");
             let fs = Fs::new(&[(marker.as_str(), Ok(DIR)), ("/usr/bin/flatpak", Ok(EXEC))]);
-            let c = found(TargetOs::Linux, probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| fs.meta(p)));
+            let c = found(TargetOs::Linux, probe(ORCA, TargetOs::Linux, &l, &|p| fs.meta(p)));
             assert_eq!(c, cand("/usr/bin/flatpak", CandidateKind::Flatpak { id: id.to_string() }));
         }
         // A deployed app without a resolvable `flatpak` binary is not launchable.
         let no_flatpak = Fs::new(&[("/var/lib/flatpak/app/io.github.softfever.OrcaSlicer/current", Ok(DIR))]);
-        assert_eq!(probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| no_flatpak.meta(p)), Probe::NotFound);
+        assert_eq!(probe(ORCA, TargetOs::Linux, &l, &|p| no_flatpak.meta(p)), Probe::NotFound);
 
         // Any error other than NotFound, with nothing usable → Unavailable, never NotFound.
         let denied = Fs::new(&[("/usr/bin/orca-slicer", Err(io::ErrorKind::PermissionDenied))]);
-        assert!(matches!(probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| denied.meta(p)), Probe::Unavailable));
+        assert!(matches!(probe(ORCA, TargetOs::Linux, &l, &|p| denied.meta(p)), Probe::Unavailable));
         let denied_mac = Fs::new(&[("/Applications/OrcaSlicer.app", Err(io::ErrorKind::PermissionDenied))]);
-        assert!(matches!(probe(SlicerApp::Orca, TargetOs::MacOs, &mac_loc(), &|p| denied_mac.meta(p)), Probe::Unavailable));
+        assert!(matches!(probe(ORCA, TargetOs::MacOs, &mac_loc(), &|p| denied_mac.meta(p)), Probe::Unavailable));
         let denied_flatpak = Fs::new(&[
             ("/var/lib/flatpak/app/io.github.softfever.OrcaSlicer/current", Ok(DIR)),
             ("/usr/bin/flatpak", Err(io::ErrorKind::PermissionDenied)),
         ]);
-        assert!(matches!(probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| denied_flatpak.meta(p)), Probe::Unavailable));
+        assert!(matches!(probe(ORCA, TargetOs::Linux, &l, &|p| denied_flatpak.meta(p)), Probe::Unavailable));
         // …but a usable install still wins over an unreadable location.
         let mixed = Fs::new(&[("/usr/local/bin/orca-slicer", Err(io::ErrorKind::PermissionDenied)), ("/usr/bin/orca-slicer", Ok(EXEC))]);
         assert_eq!(
-            found(TargetOs::Linux, probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| mixed.meta(p))),
+            found(TargetOs::Linux, probe(ORCA, TargetOs::Linux, &l, &|p| mixed.meta(p))),
             cand("/usr/bin/orca-slicer", CandidateKind::Executable)
         );
     }
@@ -1148,28 +1221,28 @@ mod tests {
         for (present, want) in [(vec![user], user), (vec![sys], sys), (vec![sys, user], sys)] {
             let entries: Vec<(&str, Result<Meta, io::ErrorKind>)> = present.iter().map(|p| (*p, Ok(DIR))).collect();
             let fs = Fs::new(&entries);
-            let c = found(TargetOs::MacOs, probe(SlicerApp::Orca, TargetOs::MacOs, &mac_loc(), &|p| fs.meta(p)));
+            let c = found(TargetOs::MacOs, probe(ORCA, TargetOs::MacOs, &mac_loc(), &|p| fs.meta(p)));
             match launched(c, TargetOs::MacOs) {
                 LaunchPlan::MacHandoff { app_path, .. } => assert_eq!(app_path, PathBuf::from(want)),
                 other => panic!("{other:?}"),
             }
         }
 
-        // Linux native: only the second PATH dir has the binary.
+        // Linux native: only the second binary directory has the binary.
         let l = loc();
         let fs = Fs::new(&[("/usr/bin/orca-slicer", Ok(EXEC))]);
-        let c = found(TargetOs::Linux, probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| fs.meta(p)));
+        let c = found(TargetOs::Linux, probe(ORCA, TargetOs::Linux, &l, &|p| fs.meta(p)));
         match launched(c, TargetOs::Linux) {
             LaunchPlan::Start(cfg) => assert_eq!(cfg.program, PathBuf::from("/usr/bin/orca-slicer")),
             other => panic!("{other:?}"),
         }
 
-        // Linux Flatpak: only the user root has the app; the second PATH dir has `flatpak`.
+        // Linux Flatpak: only the user root has the app; the second binary directory has `flatpak`.
         let fs = Fs::new(&[
             ("/home/me/.local/share/flatpak/app/com.orcaslicer.OrcaSlicer/current", Ok(DIR)),
             ("/usr/bin/flatpak", Ok(EXEC)),
         ]);
-        let c = found(TargetOs::Linux, probe(SlicerApp::Orca, TargetOs::Linux, &l, &|p| fs.meta(p)));
+        let c = found(TargetOs::Linux, probe(ORCA, TargetOs::Linux, &l, &|p| fs.meta(p)));
         match launched(c, TargetOs::Linux) {
             LaunchPlan::Start(cfg) => {
                 let argv = cfg.argv();
@@ -1181,7 +1254,7 @@ mod tests {
 
         // Windows: only the second Program Files root has the exe.
         let fs = Fs::new(&[("D:\\Program Files/Bambu Studio/bambu-studio.exe", Ok(FILE))]);
-        let c = found(TargetOs::Windows, probe(SlicerApp::Bambu, TargetOs::Windows, &l, &|p| fs.meta(p)));
+        let c = found(TargetOs::Windows, probe(BAMBU, TargetOs::Windows, &l, &|p| fs.meta(p)));
         match launched(c, TargetOs::Windows) {
             LaunchPlan::Start(cfg) => assert_eq!(cfg.program, PathBuf::from("D:\\Program Files/Bambu Studio/bambu-studio.exe")),
             other => panic!("{other:?}"),
@@ -1202,12 +1275,12 @@ mod tests {
 
         // System root and user root, each preset id; the `flatpak` binary and id are carried.
         let cases = [
-            (SlicerApp::Orca, "io.github.softfever.OrcaSlicer", "/var/lib/flatpak"),
-            (SlicerApp::Orca, "io.github.softfever.OrcaSlicer", "/home/me/.local/share/flatpak"),
-            (SlicerApp::Orca, "com.orcaslicer.OrcaSlicer", "/var/lib/flatpak"),
-            (SlicerApp::Orca, "com.orcaslicer.OrcaSlicer", "/home/me/.local/share/flatpak"),
-            (SlicerApp::Bambu, "com.bambulab.BambuStudio", "/var/lib/flatpak"),
-            (SlicerApp::Bambu, "com.bambulab.BambuStudio", "/home/me/.local/share/flatpak"),
+            (ORCA, "io.github.softfever.OrcaSlicer", "/var/lib/flatpak"),
+            (ORCA, "io.github.softfever.OrcaSlicer", "/home/me/.local/share/flatpak"),
+            (ORCA, "com.orcaslicer.OrcaSlicer", "/var/lib/flatpak"),
+            (ORCA, "com.orcaslicer.OrcaSlicer", "/home/me/.local/share/flatpak"),
+            (BAMBU, "com.bambulab.BambuStudio", "/var/lib/flatpak"),
+            (BAMBU, "com.bambulab.BambuStudio", "/home/me/.local/share/flatpak"),
         ];
         for (app, id, root) in cases {
             let marker = orca(id, root);
@@ -1222,13 +1295,13 @@ mod tests {
         }
         // An id of the other slicer is not a match, and neither is the exports wrapper alone.
         let other = orca("com.bambulab.BambuStudio", "/var/lib/flatpak");
-        assert_eq!(go(SlicerApp::Orca, &[(other.as_str(), Ok(DIR)), flatpak]), Probe::NotFound);
+        assert_eq!(go(ORCA, &[(other.as_str(), Ok(DIR)), flatpak]), Probe::NotFound);
         let wrapper = [("/var/lib/flatpak/exports/bin/io.github.softfever.OrcaSlicer", Ok(EXEC)), flatpak];
-        assert_eq!(go(SlicerApp::Orca, &wrapper), Probe::NotFound);
+        assert_eq!(go(ORCA, &wrapper), Probe::NotFound);
         // macOS never looks for Flatpak.
         let marker = orca("io.github.softfever.OrcaSlicer", "/var/lib/flatpak");
         let fs = Fs::new(&[(marker.as_str(), Ok(DIR)), flatpak]);
-        assert_eq!(probe(SlicerApp::Orca, TargetOs::MacOs, &mac_loc(), &|p| fs.meta(p)), Probe::NotFound);
+        assert_eq!(probe(ORCA, TargetOs::MacOs, &mac_loc(), &|p| fs.meta(p)), Probe::NotFound);
     }
 
     /// The same layouts on a real directory tree with the production metadata: `current` as a
@@ -1256,7 +1329,7 @@ mod tests {
         std::fs::create_dir_all(user.join("app").join(ids[1]).join("current")).unwrap();
 
         let loc = |roots: Vec<PathBuf>| Locations { home: root.clone(), path_dirs: vec![bin.clone()], flatpak_roots: roots, ..Locations::default() };
-        let run = |roots: Vec<PathBuf>| probe(SlicerApp::Orca, TargetOs::Linux, &loc(roots), &probe::meta);
+        let run = |roots: Vec<PathBuf>| probe(ORCA, TargetOs::Linux, &loc(roots), &probe::meta);
         let want = |id: &str| CandidateKind::Flatpak { id: id.to_string() };
 
         let c = found(TargetOs::Linux, run(vec![sys.clone()]));
@@ -1276,31 +1349,31 @@ mod tests {
 
     #[test]
     fn relative_roots_are_skipped() {
-        // A relative PATH entry holding a valid binary is never launched; a later absolute
+        // A relative search root holding a valid binary is never launched; a later absolute
         // entry wins and its absolute path is carried.
         let rel = Fs::new(&[("relative-bin/orca-slicer", Ok(EXEC)), ("/usr/bin/orca-slicer", Ok(EXEC))]);
         let with = |dirs: &[&str]| Locations { path_dirs: dirs.iter().map(PathBuf::from).collect(), ..loc() };
-        assert_eq!(probe(SlicerApp::Orca, TargetOs::Linux, &with(&["relative-bin"]), &|p| rel.meta(p)), Probe::NotFound);
+        assert_eq!(probe(ORCA, TargetOs::Linux, &with(&["relative-bin"]), &|p| rel.meta(p)), Probe::NotFound);
         assert!(!rel.calls.borrow().iter().any(|c| c == Path::new("relative-bin/orca-slicer")), "a relative root is not even stat-ed");
-        let c = found(TargetOs::Linux, probe(SlicerApp::Orca, TargetOs::Linux, &with(&["relative-bin", "./x", "/usr/bin"]), &|p| rel.meta(p)));
+        let c = found(TargetOs::Linux, probe(ORCA, TargetOs::Linux, &with(&["relative-bin", "./x", "/usr/bin"]), &|p| rel.meta(p)));
         assert_eq!(c, cand("/usr/bin/orca-slicer", CandidateKind::Executable));
 
         // The same for the `flatpak` binary: only the absolute entry can supply it.
         let marker = "/var/lib/flatpak/app/io.github.softfever.OrcaSlicer/current";
         let fp = Fs::new(&[(marker, Ok(DIR)), ("relative-bin/flatpak", Ok(EXEC))]);
-        assert_eq!(probe(SlicerApp::Orca, TargetOs::Linux, &with(&["relative-bin"]), &|p| fp.meta(p)), Probe::NotFound);
+        assert_eq!(probe(ORCA, TargetOs::Linux, &with(&["relative-bin"]), &|p| fp.meta(p)), Probe::NotFound);
         let fp = Fs::new(&[(marker, Ok(DIR)), ("relative-bin/flatpak", Ok(EXEC)), ("/opt/bin/flatpak", Ok(EXEC))]);
-        let c = found(TargetOs::Linux, probe(SlicerApp::Orca, TargetOs::Linux, &with(&["relative-bin", "/opt/bin"]), &|p| fp.meta(p)));
+        let c = found(TargetOs::Linux, probe(ORCA, TargetOs::Linux, &with(&["relative-bin", "/opt/bin"]), &|p| fp.meta(p)));
         assert_eq!(c, cand("/opt/bin/flatpak", CandidateKind::Flatpak { id: "io.github.softfever.OrcaSlicer".to_string() }));
 
         // A relative home derives no user bundle directory and no user Flatpak root.
         let rel_home = Locations { home: PathBuf::from("me"), flatpak_roots: vec![PathBuf::from("me/.local/share/flatpak")], path_dirs: vec![PathBuf::from("/usr/bin")], ..Locations::default() };
-        let locs = |app, os, l: &Locations| locations(app, os, l).into_iter().map(|x| x.path).collect::<Vec<_>>();
-        assert_eq!(locs(SlicerApp::Orca, TargetOs::MacOs, &rel_home), vec![PathBuf::from("/Applications/OrcaSlicer.app")]);
-        assert!(locs(SlicerApp::Orca, TargetOs::Linux, &rel_home).iter().all(|p| p.is_absolute()));
+        let locs = |app, os, l: &Locations| locations(app, os, l, &mut false).into_iter().map(|x| x.path).collect::<Vec<_>>();
+        assert_eq!(locs(ORCA, TargetOs::MacOs, &rel_home), vec![PathBuf::from("/Applications/OrcaSlicer.app")]);
+        assert!(locs(ORCA, TargetOs::Linux, &rel_home).iter().all(|p| p.is_absolute()));
         // A relative Program Files root is skipped; a drive-qualified one is kept.
         let win = Locations { program_files: vec![PathBuf::from("Program Files"), PathBuf::from("C:\\Program Files")], ..Locations::default() };
-        assert_eq!(locs(SlicerApp::Orca, TargetOs::Windows, &win), vec![PathBuf::from("C:\\Program Files/OrcaSlicer/orca-slicer.exe")]);
+        assert_eq!(locs(ORCA, TargetOs::Windows, &win), vec![PathBuf::from("C:\\Program Files/OrcaSlicer/orca-slicer.exe")]);
     }
 
     #[test]
@@ -1332,14 +1405,19 @@ mod tests {
         let e = env(&[("ProgramFiles", "C:\\Program Files"), ("ProgramW6432", "C:\\Program Files"), ("ProgramFiles(x86)", "C:\\Program Files (x86)")]);
         let l = build(TargetOs::Windows, &e);
         let fs = Fs::new(&[("C:\\Program Files (x86)/Bambu Studio/bambu-studio.exe", Ok(FILE))]);
-        let c = found(TargetOs::Windows, probe(SlicerApp::Bambu, TargetOs::Windows, &l, &|p| fs.meta(p)));
+        let c = found(TargetOs::Windows, probe(BAMBU, TargetOs::Windows, &l, &|p| fs.meta(p)));
         assert_eq!(c, cand("C:\\Program Files (x86)/Bambu Studio/bambu-studio.exe", CandidateKind::Executable));
 
-        // Unix: HOME-derived Flatpak root only when HOME is fully qualified; PATH is split.
-        let joined = std::env::join_paths(["/usr/local/bin", "/usr/bin"]).unwrap();
+        let e = env(&[("LOCALAPPDATA", "C:\\Local")]);
+        let l = build(TargetOs::Windows, &e);
+        let fs = Fs::new(&[("C:\\Local/Programs/OrcaSlicer/orca-slicer.exe", Ok(FILE))]);
+        let c = found(TargetOs::Windows, probe(ORCA, TargetOs::Windows, &l, &|p| fs.meta(p)));
+        assert_eq!(c, cand("C:\\Local/Programs/OrcaSlicer/orca-slicer.exe", CandidateKind::Executable));
+
+        // Unix: only a fully qualified HOME contributes a Flatpak root.
         let get = move |k: &str| match k {
             "HOME" => Some(OsString::from("/home/me")),
-            "PATH" => Some(joined.clone()),
+            "PATH" => panic!("slicer lookup must not search PATH"),
             _ => None,
         };
         let l = build(TargetOs::Linux, &get);
@@ -1457,9 +1535,9 @@ mod tests {
 
     #[test]
     fn set_slicer_fixed_set() {
-        assert_eq!(set_slicer_value("bambu"), Ok(SlicerChoice::Preset(SlicerApp::Bambu)));
-        assert_eq!(set_slicer_value("orca"), Ok(SlicerChoice::Preset(SlicerApp::Orca)));
-        for bad in ["prusa", "", "Orca", "orca ", "Custom", "custom "] {
+        assert_eq!(set_slicer_value("bambu"), Ok(SlicerChoice::Preset(BAMBU)));
+        assert_eq!(set_slicer_value("orca"), Ok(SlicerChoice::Preset(ORCA)));
+        for bad in ["unknown", "", "Orca", "orca ", "Custom", "custom "] {
             assert!(set_slicer_value(bad).is_err(), "{bad:?}");
         }
     }
@@ -1468,24 +1546,105 @@ mod tests {
     fn set_slicer_accepts_custom() {
         assert!(set_slicer_value("custom").is_ok());
         assert_eq!(set_slicer_value("custom"), Ok(SlicerChoice::Custom));
-        assert_eq!(slicer_from_stored(Some("custom")), SlicerChoice::Custom);
+        assert_eq!(slicer_from_stored(Some("custom")), Some(SlicerChoice::Custom));
         let (db, _) = temp_db("set_custom");
         let l = loc();
         let s = set_slicer_blocking(&db, "custom", TargetOs::Linux, &l, &|_| Ok(EXEC)).unwrap();
-        assert_eq!(s.app, "custom");
+        assert_eq!(s.app.as_deref(), Some("custom"));
         assert_eq!(crate::index::read_setting(&db.0.lock().unwrap(), SLICER_APP_KEY).unwrap().as_deref(), Some("custom"));
         // Presets stay selectable afterwards.
-        assert_eq!(set_slicer_blocking(&db, "orca", TargetOs::Linux, &l, &|_| Ok(EXEC)).unwrap().app, "orca");
+        assert_eq!(set_slicer_blocking(&db, "orca", TargetOs::Linux, &l, &|_| Ok(EXEC)).unwrap().app.as_deref(), Some("orca"));
     }
 
     #[test]
-    fn unknown_stored_slicer_reads_bambu() {
-        let bambu = SlicerChoice::Preset(SlicerApp::Bambu);
-        assert_eq!(slicer_from_stored(Some("zzz")), bambu);
-        assert_eq!(slicer_from_stored(Some("")), bambu);
-        assert_eq!(slicer_from_stored(None), bambu);
-        assert_eq!(slicer_from_stored(Some("orca")), SlicerChoice::Preset(SlicerApp::Orca));
-        assert_eq!(slicer_from_stored(Some("bambu")), bambu);
+    fn first_found_slicer_respects_stored_choice() {
+        let (db, root) = temp_db("first_found");
+        let l = loc();
+        let doc = "/x/Boat/boat.3mf";
+        let fs = Fs::new(&[(doc, Ok(FILE)), ("/usr/bin/prusa-slicer", Ok(EXEC)), ("/usr/bin/orca-slicer", Ok(EXEC))]);
+        let meta = |p: &Path| { assert!(db.0.try_lock().is_ok()); fs.meta(p) };
+        let status = || slicer_status_blocking(&db, TargetOs::Linux, &l, &meta).unwrap();
+        let launcher = FakeLauncher::new(Outcome::Ok, Outcome::Ok);
+        let launch = || open_in_slicer_blocking(&db, doc, TargetOs::Linux, &l, &meta, &launcher);
+        assert_eq!(status().app.as_deref(), Some("orca"));
+        assert!(read_slicer(&db.0.lock().unwrap()).unwrap().is_none());
+        launch().unwrap();
+        assert_eq!(os_strs(&launcher.start_calls.borrow()[0].argv()), ["/usr/bin/orca-slicer", doc]);
+        for unknown in ["", "unknown"] {
+            crate::index::write_setting(&db.0.lock().unwrap(), SLICER_APP_KEY, unknown).unwrap();
+            assert_eq!(status().app.as_deref(), Some("orca"));
+        }
+        let set = |id| set_slicer_blocking(&db, id, TargetOs::Linux, &l, &meta).unwrap();
+        assert!(set("prusa").found);
+        assert_eq!(status().app.as_deref(), Some("prusa"));
+        launch().unwrap();
+        assert_eq!(os_strs(&launcher.start_calls.borrow()[1].argv()), ["/usr/bin/prusa-slicer", doc]);
+        assert!(!set("bambu").found);
+        assert_eq!(status().app.as_deref(), Some("bambu"));
+        assert_eq!(launch(), Err(not_found_reason(BAMBU)));
+        assert_eq!(launcher.calls(), 2);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn slicer_preset_order_and_platform_paths() {
+        let cases = [
+            ("orca", "OrcaSlicer", "orca-slicer", "OrcaSlicer/orca-slicer.exe"),
+            ("bambu", "BambuStudio", "bambu-studio", "Bambu Studio/bambu-studio.exe"),
+            ("prusa", "PrusaSlicer", "prusa-slicer", "Prusa3D/PrusaSlicer/prusa-slicer.exe"),
+            ("superslicer", "SuperSlicer", "superslicer", "SuperSlicer_2.5.59.13_win64_240701/superslicer.exe"),
+            ("cura", "UltiMaker Cura", "UltiMaker-Cura", "UltiMaker Cura 5.9.0/UltiMaker-Cura.exe"),
+            ("creality", "Creality Print", "CrealityPrint", "Creality/Creality Print 7.3/CrealityPrint.exe"),
+            ("anycubic", "AnycubicSlicerNext", "AnycubicSlicerNext", "AnycubicSlicer/AnycubicSlicerNext.exe"),
+            ("elegoo", "ElegooSlicer", "elegoo-slicer", "ElegooSlicer/elegoo-slicer.exe"),
+            ("snapmaker", "Snapmaker Orca", "snapmaker-orca", "Snapmaker_Orca/snapmaker-orca.exe"),
+            ("qidi", "QIDIStudio", "qidi-studio", "QIDIStudio/qidi-studio.exe"),
+        ];
+        let (_, root) = temp_db("platform_paths");
+        assert_eq!(PRESETS.len(), cases.len());
+        for (&app, (id, bundle, bin, win)) in PRESETS.iter().zip(cases) {
+            assert_eq!(app.id, id);
+            assert_eq!(set_slicer_value(id), Ok(SlicerChoice::Preset(app)));
+            for (os, path, shape) in [
+                (TargetOs::MacOs, format!("/Applications/{bundle}.app"), DIR),
+                (TargetOs::Linux, format!("/usr/bin/{bin}"), EXEC),
+            ] {
+                let fs = Fs::new(&[(&path, Ok(shape))]);
+                assert_eq!(found(os, probe(app, os, &loc(), &|p| fs.meta(p))).path, PathBuf::from(path));
+            }
+            let target = root.join(win);
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            std::fs::write(&target, []).unwrap();
+            let paths = probe::windows_paths(app, std::iter::once(&root), &mut false);
+            assert_eq!(paths, [target]);
+            for &id in app.flatpak_ids {
+                let marker = format!("/var/lib/flatpak/app/{id}/current");
+                let fs = Fs::new(&[(&marker, Ok(DIR)), ("/usr/bin/flatpak", Ok(EXEC))]);
+                let candidate = found(TargetOs::Linux, probe(app, TargetOs::Linux, &loc(), &|p| fs.meta(p)));
+                assert_eq!(candidate.kind, CandidateKind::Flatpak { id: id.into() });
+            }
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn versioned_folders_newest_first() {
+        let (_, root) = temp_db("versioned");
+        let other = root.join("other");
+        for name in ["UltiMaker Cura 5.9.0", "UltiMaker Cura 6.0.0 beta", "UltiMaker Cura 7.0", "UltiMaker CuraX 8.0.0",
+                     "UltiMaker Cura 8.0.0.1", "nested/UltiMaker Cura 7.0.0", "other/UltiMaker Cura 5.10.0"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+        }
+        std::fs::write(root.join("UltiMaker Cura 9.0.0"), []).unwrap();
+        let SlicerChoice::Preset(cura) = set_slicer_value("cura").unwrap() else { unreachable!() };
+        let mut errored = false;
+        let paths = probe::windows_paths(cura, [&root, &other].into_iter(), &mut errored);
+        assert!(!errored);
+        assert_eq!(paths, [
+            other.join("UltiMaker Cura 5.10.0/UltiMaker-Cura.exe"),
+            root.join("UltiMaker Cura 5.9.0/UltiMaker-Cura.exe"),
+        ]);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     // ── program validation (Linux rows; macOS and Windows rows belong to the program-choice unit) ──
@@ -1644,22 +1803,30 @@ mod tests {
         let l = loc();
         let none = Fs::new(&[]);
         let s = slicer_status_blocking(&db, TargetOs::Linux, &l, &|p| none.meta(p)).unwrap();
-        assert_eq!((s.app.as_str(), s.name.as_str(), s.found), ("bambu", "Bambu Studio", false));
-        assert_eq!(s.reason.as_deref(), Some("Bambu Studio wasn't found in the usual install locations. Choose another slicer in Settings → Libraries."));
+        assert_eq!((s.app.as_deref(), s.name.as_str(), s.found), (None, "your slicer", false));
+        assert_eq!(s.reason.as_deref(), Some(NO_SLICER));
 
         let denied = Fs::new(&[("/usr/bin/orca-slicer", Err(io::ErrorKind::PermissionDenied))]);
+        let s = slicer_status_blocking(&db, TargetOs::Linux, &l, &|p| denied.meta(p)).unwrap();
+        assert_eq!(s.reason.as_deref(), Some(CHECK_FAILED));
+        assert_eq!(s.presets[0].found, None);
+        let fallback = Fs::new(&[("/usr/bin/orca-slicer", Err(io::ErrorKind::PermissionDenied)), ("/usr/bin/prusa-slicer", Ok(EXEC))]);
+        let s = slicer_status_blocking(&db, TargetOs::Linux, &l, &|p| fallback.meta(p)).unwrap();
+        assert_eq!(s.app.as_deref(), Some("prusa"));
+        assert_eq!(s.presets[2].found, Some(true));
+
         let s = set_slicer_blocking(&db, "orca", TargetOs::Linux, &l, &|p| denied.meta(p)).unwrap();
-        assert_eq!((s.app.as_str(), s.found), ("orca", false));
+        assert_eq!((s.app.as_deref(), s.found), (Some("orca"), false));
         assert_eq!(s.reason.as_deref(), Some("OrcaSlicer couldn't be checked right now."));
 
         let present = Fs::new(&[("/usr/bin/orca-slicer", Ok(EXEC))]);
         let s = slicer_status_blocking(&db, TargetOs::Linux, &l, &|p| present.meta(p)).unwrap();
-        assert_eq!((s.app.as_str(), s.found, s.reason), ("orca", true, None));
+        assert_eq!((s.app.as_deref(), s.found, s.reason), (Some("orca"), true, None));
 
         // A rejected value changes nothing.
-        assert!(set_slicer_blocking(&db, "prusa", TargetOs::Linux, &l, &|p| present.meta(p)).is_err());
+        assert!(set_slicer_blocking(&db, "unknown", TargetOs::Linux, &l, &|p| present.meta(p)).is_err());
         let s = slicer_status_blocking(&db, TargetOs::Linux, &l, &|p| present.meta(p)).unwrap();
-        assert_eq!(s.app, "orca");
+        assert_eq!(s.app.as_deref(), Some("orca"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1672,10 +1839,10 @@ mod tests {
         let (db, _) = temp_db("custom_none");
         let l = loc();
         set_slicer_blocking(&db, "custom", TargetOs::Linux, &l, &|_| Ok(EXEC)).unwrap();
-        let meta = |_: &Path| -> io::Result<Meta> { panic!("nothing is chosen, nothing is checked") };
+        let meta = |p: &Path| { assert!(rooted(p, TargetOs::Linux)); Err(io::ErrorKind::NotFound.into()) };
         let status = slicer_status_blocking(&db, TargetOs::Linux, &l, &meta).unwrap();
         assert!(!status.found);
-        assert_eq!((status.app.as_str(), status.name.as_str()), ("custom", "your slicer"));
+        assert_eq!((status.app.as_deref(), status.name.as_str()), (Some("custom"), "your slicer"));
         assert_eq!(status.reason.as_deref(), Some("No slicer program is chosen. Pick one in Settings → Libraries."));
         // Cleared (empty) reads the same as never chosen.
         crate::index::write_setting(&db.0.lock().unwrap(), SLICER_PROGRAM_KEY, "").unwrap();
@@ -1696,7 +1863,7 @@ mod tests {
             let status = slicer_status_blocking(&db, TargetOs::Linux, &l, &meta).unwrap();
             assert_eq!(status.reason, Some(expected.to_string()));
             assert!(!status.found);
-            assert_eq!((status.app.as_str(), status.name.as_str()), ("custom", "Foo"));
+            assert_eq!((status.app.as_deref(), status.name.as_str()), (Some("custom"), "Foo"));
             // The choice is kept as chosen.
             assert_eq!(crate::index::read_setting(&db.0.lock().unwrap(), SLICER_PROGRAM_KEY).unwrap().as_deref(), Some(program));
         }
