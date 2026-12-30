@@ -22,6 +22,22 @@ Supersede rather than delete: write a new entry and say which one it replaces.
 
 ---
 
+## 2026-12-30 — Our build replaces the official app instead of installing beside it
+
+**Decision:** Our build keeps upstream's `identifier`, `productName` and binary
+name. Its installer upgrades the official install in place and opens the same data.
+Only the updater's feed and key are ours. This replaces the 2026-12-30
+single-instance entry: the first-start copy and the plugin that guarded it are gone.
+**Because:** an adopted app is meant to replace the original. A second app beside it
+split the library, the theme and the Quick Find shortcut between two copies.
+**Rejected:** our own identifier with a copy of the official data on first start. It
+needed a retry marker and a single-instance guard, and still left two apps to keep
+in step.
+**Unsure about:** an official installer run by hand installs over ours, and its
+updater then follows upstream again. Our version sorts below upstream's plain
+`2.4.0`, so the installer relies on Tauri allowing a downgrade, which is its default.
+**Affects:** `src-tauri/tauri.conf.json`, `src-tauri/src/fork/mod.rs`.
+
 ## 2026-12-29 — Use the first installed slicer until the user chooses one
 
 **Decision:** Amend the 2026-12-16 launch decision. With no recognized choice,

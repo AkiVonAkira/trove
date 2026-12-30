@@ -1,7 +1,7 @@
 {
   "name": "trove",
   "private": true,
-  "version": "2.4.0-kayzel.1",
+  "version": "2.4.0-kayzel.2",
   "type": "module",
   "description": "Trove — self-hosted 3D print library (desktop app)",
   "license": "MIT",

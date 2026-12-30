@@ -22,16 +22,7 @@ use watch::{WatchTx, Watchers};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut builder = tauri::Builder::default();
-
-    #[cfg(desktop)]
-    {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            quickfind::focus_main(app.clone())
-        }));
-    }
-
-    builder = builder
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(drag_out::plugin())
         .plugin(tauri_plugin_dialog::init());
@@ -66,7 +57,6 @@ pub fn run() {
             // Open (or create) the index DB under the app's data directory.
             let dir = app.path().app_data_dir().expect("no app data dir");
             std::fs::create_dir_all(&dir).ok();
-            fork::first_start::copy_official(&dir, app.path().app_cache_dir().ok().as_deref());
             let conn = db::open(&dir.join("trove.db")).expect("failed to open trove.db");
             app.manage(Db(Mutex::new(conn)));
             app.manage(index::ScanFlags::default());
