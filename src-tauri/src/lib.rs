@@ -21,6 +21,7 @@ use watch::{WatchTx, Watchers};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| quickfind::focus_main(app.clone())))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init());
 

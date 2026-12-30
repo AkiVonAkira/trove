@@ -22,6 +22,21 @@ Supersede rather than delete: write a new entry and say which one it replaces.
 
 ---
 
+## 2026-12-30 — Our build is single-instance, so only one start can copy the official index
+
+**Decision:** Our build has its own identifier. On its first start it copies the
+official app's index and previews, and after a failed copy a later start tries again.
+`tauri-plugin-single-instance` is the first plugin: a second launch focuses the open
+window and exits before `setup` runs, which is where the copy is made.
+**Because:** a retry replaces our empty index. A second process could replace it while
+the first one had it open, and the first would then save into a deleted file.
+**Rejected:** a lock on the marker file and an in-use check on the database. The lock
+file was deleted while others waited for it, and SQLite reports a database outside WAL
+mode as free while another process has it open.
+**Unsure about:** Linux without a D-Bus session, where the plugin lets every launch
+through. The first copy is still published by a hard link, which never replaces an index.
+**Affects:** `src-tauri/src/fork/first_start.rs`, plugin order in `src-tauri/src/lib.rs`.
+
 ## 2026-12-29 — A folder is split only by the user's choice, kept in Trove's own database, and applied by reading that folder again
 
 **Decision:** A folder listed as one model, a library root included, is split only

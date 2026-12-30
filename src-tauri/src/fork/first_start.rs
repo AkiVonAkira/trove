@@ -34,18 +34,9 @@ fn copy_from(official: &Path, thumbs: Option<(PathBuf, PathBuf)>, data: &Path) -
     let ours = data.join("trove.db");
     let theirs = official.join("trove.db");
     let pending = data.join(PENDING);
-    // Two starts at once must not both replace our index, so one waits here for the other.
-    let retry = match fs::File::open(&pending) {
-        Ok(marker) => {
-            marker.lock()?;
-            Some(marker)
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
     let replace = ours.try_exists()?;
     if replace {
-        if retry.is_none() {
+        if !pending.try_exists()? {
             return Ok(false);
         }
         if holds_something(&ours).map_err(io::Error::other)? {
@@ -56,17 +47,19 @@ fn copy_from(official: &Path, thumbs: Option<(PathBuf, PathBuf)>, data: &Path) -
     if !theirs.try_exists()? {
         return Ok(false);
     }
-    if replace && !close_wal(&ours)? {
-        return Ok(false);
-    }
 
     let staged = data.join(format!("trove.db.copying.{}", std::process::id()));
     let published = stage(&theirs, thumbs, &staged).and_then(|()| {
-        if replace { fs::rename(&staged, &ours).map(|()| true) } else { publish(&staged, &ours) }
+        if replace {
+            discard(&ours)?;
+        }
+        publish(&staged, &ours)
     });
     discard(&staged)?;
     let copied = published?;
-    remove(&pending)?;
+    if copied {
+        remove(&pending)?;
+    }
     Ok(copied)
 }
 
@@ -111,18 +104,6 @@ fn holds_something(ours: &Path) -> rusqlite::Result<bool> {
         }
     }
     Ok(false)
-}
-
-/// Folds our index into one file, so a copy can replace it. SQLite refuses while another
-/// connection is open, so false means that a running Trove uses it.
-fn close_wal(ours: &Path) -> io::Result<bool> {
-    let conn = Connection::open(ours).map_err(io::Error::other)?;
-    conn.busy_timeout(Duration::ZERO).map_err(io::Error::other)?;
-    match conn.pragma_update(None, "journal_mode", "DELETE") {
-        Ok(()) => Ok(true),
-        Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => Ok(false),
-        Err(e) => Err(io::Error::other(e)),
-    }
 }
 
 // SQLite writes a -shm file beside a WAL database even for a reader, so the official
@@ -200,9 +181,9 @@ fn stamp(path: &Path) -> io::Result<Option<(u64, SystemTime)>> {
     }
 }
 
-fn discard(staged: &Path) -> io::Result<()> {
+fn discard(index: &Path) -> io::Result<()> {
     for suffix in ["", "-wal", "-shm", "-journal"] {
-        remove(&beside(staged, suffix))?;
+        remove(&beside(index, suffix))?;
     }
     Ok(())
 }
@@ -394,18 +375,5 @@ mod tests {
             assert!(holds_something(&f.data.join("trove.db")).unwrap());
             assert!(ids(&f).is_empty());
         }
-    }
-
-    #[test]
-    fn a_retry_leaves_an_index_that_a_running_app_has_open() {
-        let f = folders("in_use");
-        failed_first_start(&f);
-        let running = crate::db::open(&f.data.join("trove.db")).unwrap();
-
-        copy_official(&f.data, Some(&f.cache));
-
-        assert_eq!(files(&f.data), ["trove.db", PENDING]);
-        add_model(&running, "ours", Path::new(""));
-        assert_eq!(ids(&f), ["ours"]);
     }
 }
